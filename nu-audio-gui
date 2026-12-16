@@ -39,7 +39,7 @@ EQ_FREQS = [
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     "Music": [4, 3, 1, 0, -1, 0, 2, 3, 4, 4],
-    "Gaming (Footsteps)": [-2, -1, 0, 1, 2, 4, 6, 6, 4, 2],
+    "Gaming": [-2, -1, 0, 1, 2, 4, 6, 6, 4, 2],
     "Cinema": [5, 4, 2, 0, -1, 1, 2, 3, 4, 3],
     "Bass Boost": [7, 6, 4, 2, 0, 0, 0, 0, 0, 0],
     "Voice Clarity": [-3, -2, 0, 2, 4, 5, 4, 2, 0, -1],
@@ -92,11 +92,10 @@ def make_qss(c):
     QTabWidget::pane {{ border: none; }}
     QTabBar::tab {{ background: {c['btn']}; color: {c['btn_fg']}; border: 1px solid {c['btn_b']}; padding: 8px 16px; border-radius: 8px; margin-right: 6px; font-weight: 600; }}
     QTabBar::tab:selected {{ background: #dc2626; color: #ffffff; border-color: #ef4444; }}
-    QPushButton#SegBtn, QPushButton#MuteBtn, QPushButton#DspBtn {{ background-color: {c['btn']}; border: 1px solid {c['btn_b']}; border-radius: 8px; padding: 7px 10px; font-weight: 600; color: {c['btn_fg']}; }}
-    QPushButton#SegBtn:hover, QPushButton#MuteBtn:hover, QPushButton#DspBtn:hover {{ background-color: {c['hover']}; color: {c['title']}; }}
+    QPushButton#SegBtn, QPushButton#MuteBtn {{ background-color: {c['btn']}; border: 1px solid {c['btn_b']}; border-radius: 8px; padding: 7px 10px; font-weight: 600; color: {c['btn_fg']}; }}
+    QPushButton#SegBtn:hover, QPushButton#MuteBtn:hover {{ background-color: {c['hover']}; color: {c['title']}; }}
     QPushButton#SegBtn:checked {{ background-color: #dc2626; border-color: #ef4444; color: #ffffff; }}
     QPushButton#MuteBtn:checked {{ background-color: #991b1b; border-color: #ef4444; color: #fecaca; }}
-    QPushButton#DspBtn:checked {{ background-color: #0284c7; border-color: #38bdf8; color: #ffffff; }}
     QPushButton#ActionBtn {{ background-color: #1d4ed8; border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; color: #ffffff; }}
     QPushButton#ActionBtn:hover {{ background-color: #2563eb; }}
     QComboBox {{ background-color: {c['btn']}; border: 1px solid {c['btn_b']}; border-radius: 8px; padding: 6px 10px; font-weight: 600; }}
@@ -139,7 +138,7 @@ class NuAudioSuite(QWidget):
         super().__init__()
         self.app = app
         self.state = nu_ctl.load_state()
-        self.setWindowTitle("EVGA NU Audio Studio")
+        self.setWindowTitle("EVGA NU Audio")
         self.setFixedWidth(540)
         self.build_ui()
         self.apply_theme(self.state.get("theme", "system"))
@@ -168,7 +167,7 @@ class NuAudioSuite(QWidget):
 
         hdr = QHBoxLayout()
         tb = QVBoxLayout()
-        t = QLabel("EVGA NU AUDIO STUDIO")
+        t = QLabel("EVGA NU AUDIO")
         t.setObjectName("Title")
         s = QLabel("AKM AK4493  •  XMOS 3842:3100  •  DS1882  •  3-Zone RGB")
         s.setObjectName("Subtitle")
@@ -192,7 +191,7 @@ class NuAudioSuite(QWidget):
 
         tabs = QTabWidget()
         tabs.addTab(self.build_hw_tab(), "Hardware & Gain")
-        tabs.addTab(self.build_dsp_tab(), "Equalizer & DSP")
+        tabs.addTab(self.build_dsp_tab(), "Equalizer & Effects")
         tabs.addTab(self.build_rgb_tab(), "RGB Lighting")
         root.addWidget(tabs)
 
@@ -249,7 +248,7 @@ class NuAudioSuite(QWidget):
         lay.addWidget(c2)
 
         c3, l3 = self.card()
-        l3.addWidget(self.sec("MICROPHONE INPUT & HARDWARE PREAMP BOOST"))
+        l3.addWidget(self.sec("MICROPHONE INPUT & PREAMP BOOST"))
         rm = QHBoxLayout()
         self.mic_group = QButtonGroup(self)
         self.mic_btns = {}
@@ -286,7 +285,7 @@ class NuAudioSuite(QWidget):
 
         c1, l1 = self.card()
         top = QHBoxLayout()
-        self.eq_toggle = QCheckBox("Enable 10-Band PipeWire EQ")
+        self.eq_toggle = QCheckBox("Enable 10-Band Equalizer")
         self.eq_toggle.stateChanged.connect(self.apply_pipewire_dsp)
         self.preset_cb = QComboBox()
         self.preset_cb.addItems(list(EQ_PRESETS.keys()))
@@ -320,17 +319,10 @@ class NuAudioSuite(QWidget):
         lay.addWidget(c1)
 
         c2, l2 = self.card()
-        l2.addWidget(self.sec("SMART VOLUME LEVELER (NIGHT MODE)"))
-        rn = QHBoxLayout()
-        self.night_cb = QCheckBox("Enable Dialogue Lift + Explosion Limiter")
-        self.night_cb.stateChanged.connect(self.apply_pipewire_dsp)
-        self.scope_cb = QComboBox()
-        self.scope_cb.addItems(["Plex Only", "System-Wide (All Apps)"])
-        self.scope_cb.currentIndexChanged.connect(self.apply_pipewire_dsp)
-        rn.addWidget(self.night_cb)
-        rn.addStretch()
-        rn.addWidget(self.scope_cb)
-        l2.addLayout(rn)
+        l2.addWidget(self.sec("NAHIMIC AUDIO EFFECTS"))
+        self.stab_cb = QCheckBox("Enable Volume Stabilizer (Smart Volume Normalization)")
+        self.stab_cb.stateChanged.connect(self.apply_pipewire_dsp)
+        l2.addWidget(self.stab_cb)
         lay.addWidget(c2)
         return w
 
@@ -435,13 +427,9 @@ class NuAudioSuite(QWidget):
         self.eq_toggle.setChecked(self.state.get("eq_enabled", False))
         self.eq_toggle.blockSignals(False)
 
-        self.night_cb.blockSignals(True)
-        self.night_cb.setChecked(self.state.get("night_mode", True))
-        self.night_cb.blockSignals(False)
-
-        self.scope_cb.blockSignals(True)
-        self.scope_cb.setCurrentIndex(1 if self.state.get("night_scope") == "all" else 0)
-        self.scope_cb.blockSignals(False)
+        self.stab_cb.blockSignals(True)
+        self.stab_cb.setChecked(self.state.get("vol_stabilizer", False))
+        self.stab_cb.blockSignals(False)
 
         bands = list(self.state.get("eq_bands", [0] * 10))
         for i, sl in enumerate(self.eq_sliders):
@@ -522,16 +510,22 @@ class NuAudioSuite(QWidget):
 
     def apply_pipewire_dsp(self):
         eq_on = self.eq_toggle.isChecked()
-        ng_on = self.night_cb.isChecked()
-        scope_all = self.scope_cb.currentIndex() == 1
+        st_on = self.stab_cb.isChecked()
         self.state["eq_enabled"] = eq_on
-        self.state["night_mode"] = ng_on
-        self.state["night_scope"] = "all" if scope_all else "plex"
+        self.state["vol_stabilizer"] = st_on
         nu_ctl.save_state(self.state)
 
         conf_dir = os.path.expanduser("~/.config/pipewire/pipewire.conf.d")
         os.makedirs(conf_dir, exist_ok=True)
-        conf_path = os.path.join(conf_dir, "99-plex-movie-mode.conf")
+        conf_path = os.path.join(conf_dir, "99-nuaudio-dsp.conf")
+        raw = "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
+
+        if not eq_on and not st_on:
+            if os.path.exists(conf_path):
+                os.remove(conf_path)
+            subprocess.run(["systemctl", "--user", "restart", "pipewire", "wireplumber"], check=False)
+            subprocess.run(["pactl", "set-default-sink", raw], check=False)
+            return
 
         b = list(self.state.get("eq_bands", [0] * 10))
         while len(b) < 10:
@@ -552,43 +546,30 @@ class NuAudioSuite(QWidget):
                 mbeq,
             )
         )
-        thr = -24.0 if ng_on else 0.0
-        rat = 6.0 if ng_on else 1.0
-        mkp = 4.0 if ng_on else 0.0
+        thr, rat, mkp = (-22.0, 4.0, 3.0) if st_on else (0.0, 1.0, 0.0)
         conf = f"""context.modules = [
 {{ name = libpipewire-module-filter-chain
 args = {{
-node.description = "Nu Audio Studio DSP"
-media.name       = "Nu Audio Studio DSP"
+node.description = "EVGA NU Audio DSP"
+media.name = "EVGA NU Audio DSP"
 filter.graph = {{
 nodes = [
 {{ type = ladspa name = eq plugin = mbeq_1197 label = mbeq control = {{
 {ctrl}
-                    }} }}
+}} }}
 {{ type = ladspa name = comp plugin = sc4_1882 label = sc4 control = {{ "RMS/peak" = 0.0 "Attack time (ms)" = 15.0 "Release time (ms)" = 400.0 "Threshold level (dB)" = {thr} "Ratio (1:n)" = {rat} "Knee radius (dB)" = 6.0 "Makeup gain (dB)" = {mkp} }} }}
-{{ type = ladspa name = lim plugin = fast_lookahead_limiter_1913 label = fastLookaheadLimiter control = {{ "Input Gain (dB)" = 0.0 "Limit (dB)" = -6.0 "Release Time (s)" = 0.08 }} }}
 ]
-links = [
-{{ output = "eq:Left output" input = "comp:Left input" }}
-{{ output = "eq:Right output" input = "comp:Right input" }}
-{{ output = "comp:Left output" input = "lim:Input 1" }}
-{{ output = "comp:Right output" input = "lim:Input 2" }}
-]
+links = [ {{ output = "eq:Left output" input = "comp:Left input" }} {{ output = "eq:Right output" input = "comp:Right input" }} ]
 }}
-capture.props = {{ node.name = "nuaudio_movie_mode" media.class = Audio/Sink audio.channels = 2 audio.position = [ FL FR ] }}
-playback.props = {{ node.name = "nuaudio_movie_mode_out" node.passive = true target.object = "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40" }}
+capture.props = {{ node.name = "nuaudio_dsp" media.class = Audio/Sink audio.channels = 2 audio.position = [ FL FR ] }}
+playback.props = {{ node.name = "nuaudio_dsp_out" node.passive = true target.object = "{raw}" }}
 }}
 }}
 ]"""
         with open(conf_path, "w", encoding="utf-8") as f:
             f.write(conf)
-
         subprocess.run(["systemctl", "--user", "restart", "pipewire", "wireplumber"], check=False)
-        raw = "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
-        subprocess.run(
-            ["pactl", "set-default-sink", "nuaudio_movie_mode" if (eq_on or (ng_on and scope_all)) else raw],
-            check=False,
-        )
+        subprocess.run(["pactl", "set-default-sink", "nuaudio_dsp"], check=False)
 
     def save_boot(self):
         st = self.state
@@ -602,12 +583,21 @@ playback.props = {{ node.name = "nuaudio_movie_mode_out" node.passive = true tar
             'SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0664", GROUP="audio"\n'
             f'ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", RUN+="{cmd}"\n'
         )
-        shell_cmd = f"printf '%s' {shlex.quote(rule)} > /etc/udev/rules.d/99-evga-nu-audio.rules && udevadm control --reload-rules"
-        res = subprocess.run(["pkexec", "sh", "-c", shell_cmd], capture_output=True, text=True, check=False)
+        res = subprocess.run(
+            [
+                "pkexec",
+                "sh",
+                "-c",
+                f"printf '%s' {shlex.quote(rule)} > /etc/udev/rules.d/99-evga-nu-audio.rules && udevadm control --reload-rules",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         if res.returncode == 0:
             QMessageBox.information(self, "Saved", "Boot udev rule updated.")
         else:
-            QMessageBox.warning(self, "Error", res.stderr or "Failed to update udev rule.")
+            QMessageBox.warning(self, "Error", res.stderr or "Failed.")
 
 
 if __name__ == "__main__":
