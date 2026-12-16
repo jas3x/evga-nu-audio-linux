@@ -24,7 +24,7 @@ When plugging headphones or studio monitors into the **1/4" (6.35mm) jack** on a
 
 ### 2. Install `nu-audio-ctl` & `udev` Rules
 ```bash
-git clone https://github.com
+git clone https://github.com/jas3x/evga-nu-audio-linux.git
 cd evga-nu-audio-linux
 sudo make install
 sudo udevadm control --reload-rules
