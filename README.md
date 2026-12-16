@@ -49,11 +49,12 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=3842
 ```
 
-The rule grants access through `RUN{builtin}+="uaccess"`, which attaches an ACL for
-the active desktop user, so no logout is needed. It also sets `GROUP="audio"`; if
-you prefer group access instead, run `sudo usermod -aG audio "$USER"` and log back
-in. (`TAG+="uaccess"` alone is not enough in a `99-*` file: it is parsed after
-`73-seat-late.rules`, which is what caused `USB permission error on interface 1`.)
+The rule grants access through a `uaccess` ACL for the active desktop user, so no
+logout is needed. It is installed as `69-evga-nu-audio.rules` so it is parsed before
+`71-seat.rules`; a `99-*` rule is parsed too late for the seat pipeline to see the
+tag, which is what caused `USB permission error on interface 1`. It also sets
+`GROUP="audio"`; if you prefer group access instead, run
+`sudo usermod -aG audio "$USER"` and log back in.
 
 Dependencies: Python 3 and `pyusb`; `PyQt6` for the GUI; `pipewire`, a session manager such as `wireplumber`, `pipewire-pulse` (or another `pactl` provider) and `swh-plugins` for the DSP/effects/mic-NR/line-in/sample-rate features; `polkit` for the GUI's boot-rule writer.
 
@@ -133,7 +134,7 @@ sends three vendor report families — `EA 01 11` (audio), `EA 01 20` (LED) and
 - **The DSP sink targets the EVGA sink discovered through `pactl`**, falling back to `alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40`. If PipeWire/PulseAudio does not expose a node named with `EVGA_NU_Audio`, or `pactl` is unavailable, the chain cannot route automatically.
 - **The 10-band GUI EQ maps onto the 15 LADSPA bands of `mbeq_1197`**, grouping some adjacent bands together, and the reverb send is a mono L+R sum into `plate_1423` whose stereo wet output is mixed back into the stereo dry path.
 - **Line-in, EQ/effects, mic noise reduction, and sample-rate forcing are PipeWire/PulseAudio integration features**, not EVGA HID registers; they only apply while PipeWire and `pactl`/`pw-metadata` are running.
-- **The installed `udev` rule sets the relay to `back` and headphone volume to 100% at boot.** The GUI's "Save Hardware & RGB Profile as Boot Default" writes a fuller `/etc/udev/rules.d/99-evga-nu-audio.rules` (including mutes, filters, and per-zone colors) using the resolved `nu-audio-ctl` path; the CLI itself does not update the boot rule.
+- **The installed `udev` rule sets the relay to `back` and headphone volume to 100% at boot.** The GUI's "Save Hardware & RGB Profile as Boot Default" writes a fuller `/etc/udev/rules.d/69-evga-nu-audio.rules` (including mutes, filters, and per-zone colors) using the resolved `nu-audio-ctl` path; the CLI itself does not update the boot rule. The rule is numbered `69-` so it is parsed before `71-seat.rules`, which is what makes the `uaccess` ACL survive a cold boot.
 - **The hardware's `DSD_U32_BE` USB mode is not controlled by these tools**; playback is configured as PCM.
 - **RGB effect timing/direction/filter are not exposed.** The reports leave those fields at the firmware defaults; only mode, brightness and the three zone colours are written. The Windows app stored a separate set of timings per effect.
 - **The XMOS hardware equalizer (`EA 01 30`) is intentionally left flat**; the 10-band EQ, boosts and Nahimic-style effects run in the PipeWire filter chain so they apply to every PipeWire client. Sending both would equalize twice.

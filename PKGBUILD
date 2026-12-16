@@ -29,6 +29,6 @@ package() {
     install -Dm755 nu-audio-ctl "$pkgdir/usr/bin/nu-audio-ctl"
     install -Dm755 nu-audio-gui "$pkgdir/usr/bin/nu-audio-gui"
     install -Dm644 nu-audio-gui.desktop "$pkgdir/usr/share/applications/nu-audio-gui.desktop"
-    install -Dm644 99-evga-nu-audio.rules "$pkgdir/usr/lib/udev/rules.d/99-evga-nu-audio.rules"
+    install -Dm644 69-evga-nu-audio.rules "$pkgdir/usr/lib/udev/rules.d/69-evga-nu-audio.rules"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

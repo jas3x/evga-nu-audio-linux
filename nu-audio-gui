@@ -211,7 +211,7 @@ def build_boot_rule(st):
         # RUN{builtin}+="uaccess" is required because a 99-* rule is parsed
         # after 73-seat-late.rules, so TAG+="uaccess" alone would never apply
         # the ACL (that was the "USB permission error on interface 1" bug).
-        'SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0660", GROUP="audio", TAG+="uaccess", RUN{builtin}+="uaccess"\n'
+        'SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0660", GROUP="audio", TAG+="uaccess", TAG+="seat", RUN{builtin}+="uaccess"\n'
         f'ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", RUN+="{cmd}"\n'
     )
 
@@ -1099,10 +1099,15 @@ class NuAudioSuite(QWidget):
 
     def save_boot(self):
         rule = build_boot_rule(self.state)
-        shell_cmd = f"printf '%s' {shlex.quote(rule)} > /etc/udev/rules.d/99-evga-nu-audio.rules && udevadm control --reload-rules"
+        shell_cmd = (
+            f"printf '%s' {shlex.quote(rule)} > /etc/udev/rules.d/69-evga-nu-audio.rules && "
+            "rm -f /etc/udev/rules.d/99-evga-nu-audio.rules && "
+            "udevadm control --reload-rules && "
+            "udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=3842"
+        )
         res = subprocess.run(["pkexec", "sh", "-c", shell_cmd], capture_output=True, text=True, check=False)
         if res.returncode == 0:
-            QMessageBox.information(self, "Saved", "Boot udev rule updated.")
+            QMessageBox.information(self, "Saved", "Boot udev rule updated and re-applied.")
         else:
             QMessageBox.warning(self, "Error", res.stderr or "Failed.")
 
