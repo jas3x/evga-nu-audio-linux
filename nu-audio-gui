@@ -2,6 +2,7 @@
 import importlib.util
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from importlib.machinery import SourceFileLoader
@@ -25,11 +26,29 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+def find_ctl_path():
+    candidates = [
+        os.path.join(os.path.dirname(os.path.realpath(__file__)), "nu-audio-ctl"),
+        shutil.which("nu-audio-ctl"),
+        "/usr/bin/nu-audio-ctl",
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    raise FileNotFoundError("Could not locate nu-audio-ctl next to nu-audio-gui or in PATH")
+
+
 spec = importlib.util.spec_from_loader(
-    "nu_ctl", SourceFileLoader("nu_ctl", "/usr/bin/nu-audio-ctl")
+    "nu_ctl", SourceFileLoader("nu_ctl", find_ctl_path())
 )
 nu_ctl = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nu_ctl)
+
+DSP_CONF_DIR = os.path.expanduser("~/.config/pipewire/pipewire.conf.d")
+DSP_CONF_PATH = os.path.join(DSP_CONF_DIR, "99-nuaudio-dsp.conf")
+MIC_NR_CONF_PATH = os.path.join(DSP_CONF_DIR, "99-nuaudio-mic-nr.conf")
+RAW_SINK_FALLBACK = "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
+RAW_SOURCE_FALLBACK = "alsa_input.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
 
 EQ_FREQS = [
     "31Hz", "63Hz", "125Hz", "250Hz", "500Hz",
@@ -78,8 +97,7 @@ ADC_FILTERS = [
     "Short Delay Slow",
 ]
 
-SAMPLE_RATES = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000]
-BIT_DEPTHS = [16, 24, 32]
+SAMPLE_RATES = nu_ctl.SAMPLE_RATES
 MIC_BOOST_STEPS = [0, 10, 20, 30]
 
 THEMES = {
@@ -166,6 +184,32 @@ def detect_system_dark(app):
     except Exception:
         pass
     return app.palette().color(QPalette.ColorRole.Window).lightness() < 128
+
+
+def _yesno(value):
+    return "on" if value else "off"
+
+
+def build_boot_rule(st):
+    ctl = getattr(nu_ctl, "__file__", None) or shutil.which("nu-audio-ctl") or "/usr/bin/nu-audio-ctl"
+    ctl = os.path.realpath(ctl)
+    led_a = str(st.get("led_a", "#ff0000")).lstrip("#")
+    led_b = str(st.get("led_b", "#00ff00")).lstrip("#")
+    led_c = str(st.get("led_c", "#0066ff")).lstrip("#")
+    cmd = (
+        f"{ctl} --output {st.get('output', 'back')} "
+        f"--hp-vol-l {st.get('hp_vol_l', 100)} --hp-vol-r {st.get('hp_vol_r', 100)} "
+        f"--hp-mute {_yesno(st.get('hp_mute', False))} "
+        f"--line-mute {_yesno(st.get('line_mute', False))} "
+        f"--mic {st.get('mic', 'auto')} --mic-boost {st.get('mic_boost', 0)} "
+        f"--pcm-filter-dac {st.get('pcm_filter_dac', 2)} --pcm-filter-adc {st.get('pcm_filter_adc', 0)} "
+        f"--led-mode {st.get('led_mode', 'static')} --led-brightness {st.get('led_brightness', 100)} "
+        f"--led-a {led_a} --led-b {led_b} --led-c {led_c}"
+    )
+    return (
+        'SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0664", GROUP="audio", TAG+="uaccess"\n'
+        f'ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", RUN+="{cmd}"\n'
+    )
 
 
 class NuAudioSuite(QWidget):
@@ -520,18 +564,16 @@ class NuAudioSuite(QWidget):
         lay.addWidget(c1)
 
         c2, l2 = self.card()
-        l2.addWidget(self.sec("SAMPLE RATE & BIT DEPTH (PIPEWIRE CLOCK)"))
+        l2.addWidget(self.sec("SAMPLE RATE (PIPEWIRE CLOCK)"))
         r_sr = QHBoxLayout()
         self.rate_cb = QComboBox()
         self.rate_cb.addItems([f"{r / 1000:g} kHz" for r in SAMPLE_RATES])
-        self.depth_cb = QComboBox()
-        self.depth_cb.addItems([f"{b}-bit" for b in BIT_DEPTHS])
-        apply_clk = QPushButton("Apply Clock Format")
+        apply_clk = QPushButton("Apply Sample Rate")
         apply_clk.setObjectName("SegBtn")
         apply_clk.clicked.connect(self.apply_clock)
-        r_sr.addWidget(QLabel("Format:"))
+        r_sr.addWidget(QLabel("Rate:"))
         r_sr.addWidget(self.rate_cb)
-        r_sr.addWidget(self.depth_cb)
+        r_sr.addWidget(QLabel("Bit depth: 32-bit (S32_LE, fixed by hardware)"))
         r_sr.addStretch()
         r_sr.addWidget(apply_clk)
         l2.addLayout(r_sr)
@@ -604,6 +646,12 @@ class NuAudioSuite(QWidget):
         self.eq_toggle.setChecked(self.state.get("eq_enabled", False))
         self.eq_toggle.blockSignals(False)
 
+        eq_preset = self.state.get("eq_preset", "Flat")
+        self.preset_cb.blockSignals(True)
+        if eq_preset in EQ_PRESETS:
+            self.preset_cb.setCurrentText(eq_preset)
+        self.preset_cb.blockSignals(False)
+
         self.surr_cb.blockSignals(True)
         self.surr_cb.setChecked(self.state.get("surround", False))
         self.surr_cb.blockSignals(False)
@@ -652,9 +700,7 @@ class NuAudioSuite(QWidget):
         self.adc_flt_cb.blockSignals(False)
 
         sr = self.state.get("sample_rate", 48000)
-        bd = self.state.get("bit_depth", 32)
         self.rate_cb.setCurrentIndex(SAMPLE_RATES.index(sr) if sr in SAMPLE_RATES else 1)
-        self.depth_cb.setCurrentIndex(BIT_DEPTHS.index(bd) if bd in BIT_DEPTHS else 2)
 
     def set_hw(self, k, v):
         self.state[k] = v
@@ -681,21 +727,18 @@ class NuAudioSuite(QWidget):
         self.state["linein_vol"] = vol
         self.state["linein_mute"] = muted
         nu_ctl.save_state(self.state)
-        out = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, check=False).stdout
-        for ln in out.splitlines():
-            if "EVGA_NU_Audio" in ln and ".monitor" not in ln:
-                src = ln.split()[1]
-                subprocess.run(["pactl", "set-source-volume", src, f"{vol}%"], check=False)
-                subprocess.run(["pactl", "set-source-mute", src, "1" if muted else "0"], check=False)
+        nu_ctl.apply_linein(vol, muted)
 
     def apply_clock(self):
         sr = SAMPLE_RATES[self.rate_cb.currentIndex()]
-        bd = BIT_DEPTHS[self.depth_cb.currentIndex()]
         self.state["sample_rate"] = sr
-        self.state["bit_depth"] = bd
         nu_ctl.save_state(self.state)
-        subprocess.run(["pw-metadata", "-n", "settings", "0", "clock.force-rate", str(sr)], check=False)
-        QMessageBox.information(self, "Clock Updated", f"PipeWire clock requested at {sr / 1000:g} kHz / {bd}-bit.")
+        nu_ctl.apply_sample_rate(sr)
+        QMessageBox.information(
+            self,
+            "Sample Rate Updated",
+            f"PipeWire clock forced to {sr / 1000:g} kHz. Hardware format is fixed at 32-bit S32_LE.",
+        )
 
     def on_bri(self, v):
         self.state["led_brightness"] = v
@@ -752,6 +795,184 @@ class NuAudioSuite(QWidget):
         self.state["eq_bands"] = bands
         self.apply_pipewire_dsp()
 
+    def _build_dsp_config(self):
+        eq_on = self.eq_toggle.isChecked()
+        comp_m = self.state.get("comp_mode", "Off")
+        rev_m = list(REVERB_ROOMS.keys())[self.rev_cb.currentIndex()]
+        surr_on = self.surr_cb.isChecked()
+        stab_on = self.stab_cb.isChecked()
+        b_on, v_on, t_on = self.bass_cb.isChecked(), self.voice_cb.isChecked(), self.treb_cb.isChecked()
+        b_g, v_g, t_g = self.bass_sl.value(), self.voice_sl.value(), self.treb_sl.value()
+
+        b = list(self.state.get("eq_bands", [0] * 10))
+        while len(b) < 10:
+            b.append(0)
+        mbeq = (
+            [b[0], b[0], b[1], b[2], b[3], b[3], b[4], b[5], b[5], b[6], b[7], b[7], b[8], b[9], b[9]]
+            if eq_on
+            else [0.0] * 15
+        )
+        if b_on:
+            for i in (0, 1, 2, 3):
+                mbeq[i] += b_g
+        if v_on:
+            for i in (7, 8, 9, 10):
+                mbeq[i] += v_g
+        if t_on:
+            for i in (11, 12, 13, 14):
+                mbeq[i] += t_g
+        if surr_on:
+            mbeq[0] += 2.0
+            mbeq[12] += 3.0
+            mbeq[13] += 3.5
+        mbeq = [max(-24.0, min(24.0, float(x))) for x in mbeq]
+        ctrl = "\n".join(
+            f'                            "{k}" = {v}'
+            for k, v in zip(
+                [
+                    "50Hz gain (low shelving)",
+                    "100Hz gain",
+                    "156Hz gain",
+                    "220Hz gain",
+                    "311Hz gain",
+                    "440Hz gain",
+                    "622Hz gain",
+                    "880Hz gain",
+                    "1250Hz gain",
+                    "1750Hz gain",
+                    "2500Hz gain",
+                    "3500Hz gain",
+                    "5000Hz gain",
+                    "10000Hz gain",
+                    "20000Hz gain",
+                ],
+                mbeq,
+            )
+        )
+        thr, rat, mkp = COMP_MODES.get(comp_m, (0.0, 1.0, 0.0))
+        if stab_on:
+            if comp_m == "Off":
+                thr, rat, mkp = (-20.0, 3.5, 2.5)
+            else:
+                thr, rat, mkp = (thr - 4.0, rat + 1.5, min(mkp + 1.5, 6.0))
+
+        r_time, r_damp, r_wet = REVERB_ROOMS.get(rev_m) or (0.5, 0.5, 0.0)
+        if surr_on and rev_m == "Off":
+            r_time, r_damp, r_wet = (0.45, 0.75, 0.12)
+
+        def eq_node(name):
+            return (
+                f"        {{ type = ladspa name = {name} plugin = mbeq_1197 label = mbeq control = {{\n"
+                f"{ctrl}\n"
+                "        } }"
+            )
+
+        eq_nodes = [eq_node("eqL"), eq_node("eqR")]
+        comp_node = (
+            "        { type = ladspa name = comp plugin = sc4_1882 label = sc4 control = { "
+            '"RMS/peak" = 0.0 "Attack time (ms)" = 15.0 "Release time (ms)" = 400.0 '
+            f'"Threshold level (dB)" = {thr} "Ratio (1:n)" = {rat} '
+            f'"Knee radius (dB)" = 6.0 "Makeup gain (dB)" = {mkp}'
+            " } }"
+        )
+
+        base_links = [
+            '        { output = "eqL:Output" input = "comp:Left input" }',
+            '        { output = "eqR:Output" input = "comp:Right input" }',
+        ]
+        if r_wet > 0:
+            nodes = "\n".join(eq_nodes + [
+                comp_node,
+                '        { type = builtin name = send plugin = mixer label = mixer control = { "Gain 1" = 0.5 "Gain 2" = 0.5 } }',
+                f'        {{ type = ladspa name = rev plugin = plate_1423 label = plate control = {{ "Reverb time" = {r_time} "Damping" = {r_damp} "Dry/wet mix" = 1.0 }} }}',
+                f'        {{ type = builtin name = mixL plugin = mixer label = mixer control = {{ "Gain 1" = 1.0 "Gain 2" = {r_wet} }} }}',
+                f'        {{ type = builtin name = mixR plugin = mixer label = mixer control = {{ "Gain 1" = 1.0 "Gain 2" = {r_wet} }} }}',
+            ])
+            links = "\n".join(base_links + [
+                '        { output = "comp:Left output" input = "send:In 1" }',
+                '        { output = "comp:Right output" input = "send:In 2" }',
+                '        { output = "send:Out" input = "rev:Input" }',
+                '        { output = "comp:Left output" input = "mixL:In 1" }',
+                '        { output = "rev:Left output" input = "mixL:In 2" }',
+                '        { output = "comp:Right output" input = "mixR:In 1" }',
+                '        { output = "rev:Right output" input = "mixR:In 2" }',
+            ])
+            outputs = '[ "mixL:Out" "mixR:Out" ]'
+        else:
+            nodes = "\n".join(eq_nodes + [comp_node])
+            links = "\n".join(base_links)
+            outputs = '[ "comp:Left output" "comp:Right output" ]'
+
+        raw_sink = nu_ctl.find_evga_sink() or RAW_SINK_FALLBACK
+        return f"""context.modules = [
+{{ name = libpipewire-module-filter-chain
+  flags = [ nofail ]
+  args = {{
+    node.description = "EVGA NU Audio DSP"
+    media.name       = "EVGA NU Audio DSP"
+    filter.graph = {{
+      nodes = [
+{nodes}
+      ]
+      links = [
+{links}
+      ]
+      inputs = [ "eqL:Input" "eqR:Input" ]
+      outputs = {outputs}
+    }}
+    capture.props = {{ node.name = "nuaudio_dsp" media.class = Audio/Sink audio.channels = 2 audio.position = [ FL FR ] }}
+    playback.props = {{ node.name = "nuaudio_dsp_out" node.passive = true target.object = "{raw_sink}" }}
+  }}
+}}
+]"""
+
+    def _build_mic_nr_config(self, level, source):
+        level = max(0, min(100, int(level)))
+        open_db = -60.0 + (level / 100.0) * 40.0
+        close_db = open_db - 3.0
+        open_thr = 10 ** (open_db / 20.0)
+        close_thr = 10 ** (close_db / 20.0)
+        positions = ["FL", "FR", "RL", "RR"]
+        nodes = "\n".join(
+            '        { type = builtin name = gate%d label = noisegate control = { '
+            '"Open Threshold" = %.8f "Close Threshold" = %.8f '
+            '"Attack (s)" = 0.01 "Hold (s)" = 0.15 "Release (s)" = 0.20 } }'
+            % (i, open_thr, close_thr)
+            for i in range(4)
+        )
+        inputs = "[ " + " ".join(f'"gate{i}:In"' for i in range(4)) + " ]"
+        outputs = "[ " + " ".join(f'"gate{i}:Out"' for i in range(4)) + " ]"
+        return f"""context.modules = [
+{{ name = libpipewire-module-filter-chain
+  flags = [ nofail ]
+  args = {{
+    node.description = "EVGA NU Audio Mic (Noise Reduced)"
+    media.name       = "EVGA NU Audio Mic (Noise Reduced)"
+    filter.graph = {{
+      nodes = [
+{nodes}
+      ]
+      inputs = {inputs}
+      outputs = {outputs}
+    }}
+    capture.props = {{
+      node.name = "capture.nuaudio_mic_nr"
+      node.passive = true
+      target.object = "{source}"
+      audio.channels = 4
+      audio.position = [ {" ".join(positions)} ]
+    }}
+    playback.props = {{
+      node.name = "nuaudio_mic_nr"
+      node.description = "EVGA NU Audio Mic (Noise Reduced)"
+      media.class = Audio/Source
+      audio.channels = 4
+      audio.position = [ {" ".join(positions)} ]
+    }}
+  }}
+}}
+]"""
+
     def apply_pipewire_dsp(self):
         eq_on = self.eq_toggle.isChecked()
         comp_m = self.state.get("comp_mode", "Off")
@@ -779,101 +1000,63 @@ class NuAudioSuite(QWidget):
         })
         nu_ctl.save_state(self.state)
 
-        conf_dir = os.path.expanduser("~/.config/pipewire/pipewire.conf.d")
-        os.makedirs(conf_dir, exist_ok=True)
-        conf_path = os.path.join(conf_dir, "99-nuaudio-dsp.conf")
-        raw = "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
+        os.makedirs(DSP_CONF_DIR, exist_ok=True)
+        raw_sink = nu_ctl.find_evga_sink() or RAW_SINK_FALLBACK
+        raw_source = nu_ctl.find_evga_source()
 
-        if not any([eq_on, comp_m != "Off", rev_m != "Off", surr_on, stab_on, b_on, v_on, t_on]):
-            if os.path.exists(conf_path):
-                os.remove(conf_path)
-            subprocess.run(["systemctl", "--user", "restart", "pipewire", "wireplumber"], check=False)
-            subprocess.run(["pactl", "set-default-sink", raw], check=False)
-            return
+        out_on = any([eq_on, comp_m != "Off", rev_m != "Off", surr_on, stab_on, b_on, v_on, t_on])
+        changed = False
+        if out_on:
+            changed |= nu_ctl.write_if_changed(DSP_CONF_PATH, self._build_dsp_config())
+        else:
+            changed |= nu_ctl.remove_if_exists(DSP_CONF_PATH)
 
-        b = list(self.state.get("eq_bands", [0] * 10))
-        while len(b) < 10:
-            b.append(0)
-        mbeq = (
-            [b[0], b[0], b[1], b[2], b[3], b[3], b[4], b[5], b[5], b[6], b[7], b[7], b[8], b[9], b[9]]
-            if eq_on
-            else [0.0] * 15
-        )
-        if b_on:
-            for i in (0, 1, 2, 3):
-                mbeq[i] += b_g
-        if v_on:
-            for i in (7, 8, 9, 10):
-                mbeq[i] += v_g
-        if t_on:
-            for i in (11, 12, 13, 14):
-                mbeq[i] += t_g
-        if surr_on:
-            mbeq[0] += 2.0
-            mbeq[12] += 3.0
-            mbeq[13] += 3.5
-
-        mbeq = [max(-24.0, min(24.0, float(x))) for x in mbeq]
-        ctrl = "\n".join(
-            f'                            "{k}" = {v}'
-            for k, v in zip(
-                [
-                    "50Hz", "100Hz", "156Hz", "220Hz", "311Hz",
-                    "440Hz", "622Hz", "880Hz", "1250Hz", "1750Hz",
-                    "2500Hz", "3500Hz", "5000Hz", "10000Hz", "20000Hz",
-                ],
-                mbeq,
+        if nr_on:
+            changed |= nu_ctl.write_if_changed(
+                MIC_NR_CONF_PATH,
+                self._build_mic_nr_config(nr_lvl, raw_source or RAW_SOURCE_FALLBACK),
             )
-        )
-        thr, rat, mkp = COMP_MODES.get(comp_m, (0.0, 1.0, 0.0))
-        if stab_on and comp_m == "Off":
-            thr, rat, mkp = (-20.0, 3.5, 2.5)
-        r_time, r_damp, r_wet = REVERB_ROOMS.get(rev_m) or (0.5, 0.5, 0.0)
-        if surr_on and rev_m == "Off":
-            r_time, r_damp, r_wet = (0.45, 0.75, 0.12)
+        else:
+            changed |= nu_ctl.remove_if_exists(MIC_NR_CONF_PATH)
 
-        conf = f"""context.modules = [
-{{ name = libpipewire-module-filter-chain
-args = {{
-node.description = "EVGA NU Audio DSP"
-media.name       = "EVGA NU Audio DSP"
-filter.graph = {{
-nodes = [
-{{ type = ladspa name = eq plugin = mbeq_1197 label = mbeq control = {{
-{ctrl}
-                    }} }}
-{{ type = ladspa name = comp plugin = sc4_1882 label = sc4 control = {{ "RMS/peak" = 0.0 "Attack time (ms)" = 15.0 "Release time (ms)" = 400.0 "Threshold level (dB)" = {thr} "Ratio (1:n)" = {rat} "Knee radius (dB)" = 6.0 "Makeup gain (dB)" = {mkp} }} }}
-{{ type = ladspa name = rev plugin = plate_1423 label = plate control = {{ "Reverb time" = {r_time} "Damping" = {r_damp} "Dry/wet mix" = {r_wet} }} }}
-]
-links = [
-{{ output = "eq:Left output" input = "comp:Left input" }}
-{{ output = "eq:Right output" input = "comp:Right input" }}
-{{ output = "comp:Left output" input = "rev:Input" }}
-]
-}}
-capture.props = {{ node.name = "nuaudio_dsp" media.class = Audio/Sink audio.channels = 2 audio.position = [ FL FR ] }}
-playback.props = {{ node.name = "nuaudio_dsp_out" node.passive = true target.object = "{raw}" }}
-}}
-}}
-]"""
-        with open(conf_path, "w", encoding="utf-8") as f:
-            f.write(conf)
-        subprocess.run(["systemctl", "--user", "restart", "pipewire", "wireplumber"], check=False)
-        subprocess.run(["pactl", "set-default-sink", "nuaudio_dsp"], check=False)
+        if changed:
+            nu_ctl.restart_pipewire()
+            if out_on:
+                nu_ctl.wait_for_node("sinks", "nuaudio_dsp")
+            if nr_on:
+                nu_ctl.wait_for_node("sources", "nuaudio_mic_nr")
+
+        cur_sink = nu_ctl.get_default("sink")
+        if out_on:
+            if cur_sink != "nuaudio_dsp":
+                if cur_sink:
+                    self.state["prev_default_sink"] = cur_sink
+                    nu_ctl.save_state(self.state)
+                subprocess.run(["pactl", "set-default-sink", "nuaudio_dsp"], check=False,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif cur_sink == "nuaudio_dsp":
+            prev = self.state.get("prev_default_sink")
+            target = prev if prev and nu_ctl.node_exists("sinks", prev) else raw_sink
+            subprocess.run(["pactl", "set-default-sink", target], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        cur_src = nu_ctl.get_default("source")
+        if nr_on:
+            if cur_src != "nuaudio_mic_nr":
+                if cur_src:
+                    self.state["prev_default_source"] = cur_src
+                    nu_ctl.save_state(self.state)
+                subprocess.run(["pactl", "set-default-source", "nuaudio_mic_nr"], check=False,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif cur_src == "nuaudio_mic_nr":
+            prev = self.state.get("prev_default_source")
+            target = prev if prev and nu_ctl.node_exists("sources", prev) else raw_source
+            if target:
+                subprocess.run(["pactl", "set-default-source", target], check=False,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def save_boot(self):
-        st = self.state
-        cmd = (
-            f"/usr/bin/nu-audio-ctl --output {st.get('output', 'back')} "
-            f"--hp-vol-l {st.get('hp_vol_l', 100)} --hp-vol-r {st.get('hp_vol_r', 100)} "
-            f"--mic {st.get('mic', 'auto')} --mic-boost {st.get('mic_boost', 0)} "
-            f"--pcm-filter-dac {st.get('pcm_filter_dac', 2)} --pcm-filter-adc {st.get('pcm_filter_adc', 0)} "
-            f"--led-mode {st.get('led_mode', 'static')} --led-brightness {st.get('led_brightness', 100)}"
-        )
-        rule = (
-            'SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0664", GROUP="audio", TAG+="uaccess"\n'
-            f'ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", RUN+="{cmd}"\n'
-        )
+        rule = build_boot_rule(self.state)
         shell_cmd = f"printf '%s' {shlex.quote(rule)} > /etc/udev/rules.d/99-evga-nu-audio.rules && udevadm control --reload-rules"
         res = subprocess.run(["pkexec", "sh", "-c", shell_cmd], capture_output=True, text=True, check=False)
         if res.returncode == 0:

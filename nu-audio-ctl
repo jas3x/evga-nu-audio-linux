@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-import argparse, json, os, sys, usb.core
+import argparse, json, os, subprocess, sys, time, usb.core
 
 VID, PID = 0x3842, 0x3100
 OUT_MODES = {"auto": 0x80, "rca": 0x80, "lineout": 0x80, "back": 0xC0, "headphone": 0xC0, "front": 0xC1}
 MIC_MODES = {"auto": 0x80, "back": 0xC0, "front": 0xC1}
 MIC_BOOST = {0: 0x00, 10: 0x08, 20: 0x10, 30: 0x18}
 LED_MODES = {"off": 0, "static": 1, "breathing": 2, "rainbow": 3, "cycle": 4, "reactive": 9}
+SAMPLE_RATES = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000]
 STATE_PATH = os.path.expanduser("~/.config/nu-audio-ctl/state.json")
 
 DEFAULT_STATE = {
     "output": "back", "hp_vol_l": 100, "hp_vol_r": 100, "hp_link": True,
     "hp_mute": False, "line_mute": False, "mic": "auto", "mic_boost": 0,
-    "theme": "system", "eq_enabled": False, "eq_preset": "Flat",
-    "eq_bands": [0.0]*10, "night_mode": True, "night_scope": "plex",
+    "linein_vol": 100, "linein_mute": False, "pcm_filter_dac": 2, "pcm_filter_adc": 0,
+    "sample_rate": 48000, "bit_depth": 32, "theme": "system",
+    "eq_enabled": False, "eq_preset": "Flat", "eq_bands": [0]*10,
+    "bass_on": False, "bass_gain": 4, "voice_on": False, "voice_gain": 4,
+    "treb_on": False, "treb_gain": 4, "comp_mode": "Off", "stabilizer": False,
+    "surround": False, "reverb_room": "Off", "noise_on": False, "noise_level": 50,
     "led_mode": "static", "led_brightness": 100,
     "led_a": "#ff0000", "led_b": "#00ff00", "led_c": "#0066ff"
 }
@@ -39,8 +44,122 @@ def vol_to_atten(vol):
 
 def hex_to_rgb(h):
     h = h.lstrip("#")
-    if len(h) != 6: return (255, 0, 0)
-    return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
+    return tuple(int(h[i:i+2], 16) for i in (0, 2, 4)) if len(h) == 6 else (255, 0, 0)
+
+def normalize_hex_color(s):
+    s = str(s).strip()
+    if not s.startswith("#"):
+        s = "#" + s
+    if len(s) == 4:
+        s = "#" + "".join(c * 2 for c in s[1:])
+    if len(s) != 7:
+        raise ValueError("expected a hex color like #ff0000")
+    try:
+        int(s[1:], 16)
+    except ValueError:
+        raise ValueError("expected a hex color like #ff0000")
+    return s.lower()
+
+def hex_color_arg(s):
+    try:
+        return normalize_hex_color(s)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+
+def pactl_lines(*args):
+    try:
+        res = subprocess.run(["pactl", *args], capture_output=True, text=True, check=False)
+        return res.stdout.splitlines()
+    except FileNotFoundError:
+        return []
+
+def _find_evga_node(kind):
+    for ln in pactl_lines("list", "short", kind):
+        parts = ln.split()
+        if len(parts) >= 2 and "EVGA_NU_Audio" in parts[1] and not parts[1].endswith(".monitor"):
+            return parts[1]
+    return None
+
+def find_evga_sink():
+    return _find_evga_node("sinks")
+
+def find_evga_source():
+    return _find_evga_node("sources")
+
+def node_exists(kind, name):
+    return any(
+        len(parts) >= 2 and parts[1] == name
+        for parts in (ln.split() for ln in pactl_lines("list", "short", kind))
+    )
+
+def get_default(kind):
+    try:
+        res = subprocess.run(["pactl", f"get-default-{kind}"], capture_output=True, text=True, check=False)
+        val = res.stdout.strip()
+        return val if val and not val.startswith("@") else None
+    except FileNotFoundError:
+        return None
+
+def wait_for_node(kind, name, timeout=2.0):
+    deadline = time.monotonic() + timeout
+    while True:
+        if node_exists(kind, name):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+def apply_linein(vol, muted):
+    src = find_evga_source()
+    if not src:
+        return False
+    v = max(0, min(100, int(vol)))
+    try:
+        subprocess.run(["pactl", "set-source-volume", src, f"{v}%"], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["pactl", "set-source-mute", src, "1" if muted else "0"], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except FileNotFoundError:
+        return False
+
+def write_if_changed(path, content):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        old = None
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                old = f.read()
+        if old == content:
+            return False
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return True
+    except OSError:
+        return False
+
+def remove_if_exists(path):
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+            return True
+    except OSError:
+        pass
+    return False
+
+def restart_pipewire():
+    try:
+        subprocess.run(["systemctl", "--user", "restart", "pipewire", "wireplumber"], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        pass
+
+def apply_sample_rate(sr):
+    try:
+        subprocess.run(["pw-metadata", "-n", "settings", "0", "clock.force-rate", str(int(sr))],
+                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        pass
 
 def send_packets(packets):
     dev = usb.core.find(idVendor=VID, idProduct=PID)
@@ -64,15 +183,16 @@ def send_packets(packets):
 def build_audio_pkt(st):
     buf = bytearray(64)
     buf[0:3] = b"\xEA\x01\x11"
-    boost = MIC_BOOST.get(int(st.get("mic_boost", 0)), 0x00)
     buf[0x0C] = buf[0x0E] = 0x80
-    buf[0x0D] = buf[0x0F] = boost
+    buf[0x0D] = buf[0x0F] = MIC_BOOST.get(int(st.get("mic_boost", 0)), 0x00)
     buf[0x14] = 0xC0 if st.get("hp_mute") else 0x80
     buf[0x15] = vol_to_atten(st.get("hp_vol_l", 100))
     buf[0x16] = vol_to_atten(st.get("hp_vol_r", 100))
     buf[0x18] = MIC_MODES.get(st.get("mic", "auto"), 0x80)
     buf[0x19] = 0x81 if st.get("line_mute") else 0x80
     buf[0x1A] = OUT_MODES.get(st.get("output", "back"), 0xC0)
+    buf[0x1C] = 0x80 + max(0, min(5, int(st.get("pcm_filter_dac", 2))))
+    buf[0x21] = 0x80 + max(0, min(3, int(st.get("pcm_filter_adc", 0))))
     return buf
 
 def build_led_pkt(st):
@@ -108,9 +228,17 @@ def main():
     p.add_argument("--line-mute", choices=["on", "off"])
     p.add_argument("--mic", choices=list(MIC_MODES))
     p.add_argument("--mic-boost", type=int, choices=[0, 10, 20, 30])
+    p.add_argument("--pcm-filter-dac", type=int, choices=[0, 1, 2, 3, 4, 5])
+    p.add_argument("--pcm-filter-adc", type=int, choices=[0, 1, 2, 3])
+    p.add_argument("--linein-vol", type=int)
+    p.add_argument("--linein-mute", choices=["on", "off"])
     p.add_argument("--led-mode", choices=list(LED_MODES))
     p.add_argument("--led-brightness", type=int)
-    p.add_argument("--led-color", help="Set all 3 RGB zones to hex color (e.g. #ff0000)")
+    p.add_argument("--led-color", type=hex_color_arg, help="Set all 3 RGB zones to hex color (e.g. #ff0000)")
+    p.add_argument("--led-a", type=hex_color_arg, help="Zone A (logo) color, e.g. #ff0000")
+    p.add_argument("--led-b", type=hex_color_arg, help="Zone B (edge) color, e.g. #00ff00")
+    p.add_argument("--led-c", type=hex_color_arg, help="Zone C (jacks) color, e.g. #0066ff")
+    p.add_argument("--sample-rate", type=int, choices=SAMPLE_RATES)
     args = p.parse_args()
 
     st = load_state()
@@ -122,14 +250,25 @@ def main():
     if args.line_mute is not None: st["line_mute"] = (args.line_mute == "on")
     if args.mic is not None: st["mic"] = args.mic
     if args.mic_boost is not None: st["mic_boost"] = args.mic_boost
+    if args.pcm_filter_dac is not None: st["pcm_filter_dac"] = args.pcm_filter_dac
+    if args.pcm_filter_adc is not None: st["pcm_filter_adc"] = args.pcm_filter_adc
+    if args.linein_vol is not None: st["linein_vol"] = max(0, min(100, args.linein_vol))
+    if args.linein_mute is not None: st["linein_mute"] = (args.linein_mute == "on")
     if args.led_mode is not None: st["led_mode"] = args.led_mode
     if args.led_brightness is not None: st["led_brightness"] = args.led_brightness
-    if args.led_color is not None:
-        st["led_a"] = st["led_b"] = st["led_c"] = args.led_color
+    if args.led_color is not None: st["led_a"] = st["led_b"] = st["led_c"] = args.led_color
+    if args.led_a is not None: st["led_a"] = args.led_a
+    if args.led_b is not None: st["led_b"] = args.led_b
+    if args.led_c is not None: st["led_c"] = args.led_c
+    if args.sample_rate is not None: st["sample_rate"] = args.sample_rate
 
     try:
         apply_all(st, send_led=True)
-        print(f"OK: out={st['output']} hp={st['hp_vol_l']}%/{st['hp_vol_r']}% mic={st['mic']}(+{st['mic_boost']}dB) led={st['led_mode']}@{st['led_brightness']}%")
+        if args.linein_vol is not None or args.linein_mute is not None:
+            apply_linein(st["linein_vol"], st["linein_mute"])
+        if args.sample_rate is not None:
+            apply_sample_rate(st["sample_rate"])
+        print(f"OK: out={st['output']} hp={st['hp_vol_l']}%/{st['hp_vol_r']}% mic={st['mic']}(+{st['mic_boost']}dB) dac_flt={st['pcm_filter_dac']} led={st['led_mode']}")
     except Exception as e:
         sys.exit(str(e))
 

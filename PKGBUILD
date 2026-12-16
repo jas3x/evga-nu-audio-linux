@@ -7,7 +7,14 @@ arch=('any')
 url="https://github.com/jas3x/evga-nu-audio-linux"
 license=('MIT')
 depends=('python' 'python-pyusb')
-optdepends=('python-pyqt6: for the graphical control panel (nu-audio-gui)')
+optdepends=(
+    'python-pyqt6: for the graphical control panel (nu-audio-gui)'
+    'pipewire: for DSP effects, microphone noise reduction, and sample-rate control'
+    'pipewire-pulse: for pactl line-in/default-node control'
+    'wireplumber: PipeWire session manager'
+    'swh-plugins: LADSPA plugins for the DSP equalizer, compressor, and reverb'
+    'polkit: for saving the boot udev rule from the GUI'
+)
 makedepends=('git')
 provides=('nu-audio-ctl')
 conflicts=('nu-audio-ctl')
