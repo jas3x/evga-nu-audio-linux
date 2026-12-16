@@ -102,7 +102,9 @@ Parity was checked against the official **EVGA NU Audio 0.2.1.14 (Win10)** insta
 installer's `Library.dll` (assembly version `0.2.1.14`) contains the actual USB
 report layout used above (`AudioLibModel`, `AudioEqModel`, `AudioLedModel`,
 `AudioPcmModel`, `SoundDeviceVM`), so the byte offsets are taken from the binary
-rather than from the earlier third-party write-up.
+rather than from the earlier third-party write-up. The Windows software only ever
+sends three vendor report families — `EA 01 11` (audio), `EA 01 20` (LED) and
+`EA 01 30` (hardware EQ) — so the hardware control surface listed below is complete.
 
 | Windows control | Windows transport | Linux status |
 |---|---|---|

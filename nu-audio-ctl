@@ -246,7 +246,7 @@ def main():
     p.add_argument("--pcm-filter-adc", type=int, choices=[0, 1, 2, 3])
     p.add_argument("--linein-vol", type=int)
     p.add_argument("--linein-mute", choices=["on", "off"])
-    p.add_argument("--led-mode", choices=list(LED_MODES))
+    p.add_argument("--led-mode", choices=list(LED_MODES) + list(LEGACY_LED_MODES))
     p.add_argument("--led-brightness", type=int)
     p.add_argument("--led-color", type=hex_color_arg, help="Set all 3 RGB zones to hex color (e.g. #ff0000)")
     p.add_argument("--led-a", type=hex_color_arg, help="Zone A (logo) color, e.g. #ff0000")
@@ -268,7 +268,8 @@ def main():
     if args.pcm_filter_adc is not None: st["pcm_filter_adc"] = args.pcm_filter_adc
     if args.linein_vol is not None: st["linein_vol"] = max(0, min(100, args.linein_vol))
     if args.linein_mute is not None: st["linein_mute"] = (args.linein_mute == "on")
-    if args.led_mode is not None: st["led_mode"] = args.led_mode
+    if args.led_mode is not None:
+        st["led_mode"] = LEGACY_LED_MODES.get(args.led_mode, args.led_mode)
     if args.led_brightness is not None: st["led_brightness"] = args.led_brightness
     if args.led_color is not None: st["led_a"] = st["led_b"] = st["led_c"] = args.led_color
     if args.led_a is not None: st["led_a"] = args.led_a
