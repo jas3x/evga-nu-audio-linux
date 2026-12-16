@@ -1,21 +1,85 @@
 #!/usr/bin/env python3
-import importlib.util, subprocess, sys
+import importlib.util
+import os
+import shlex
+import subprocess
+import sys
 from importlib.machinery import SourceFileLoader
+
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QPalette
+from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QFrame, QHBoxLayout,
-    QLabel, QMessageBox, QPushButton, QSlider, QVBoxLayout, QWidget
+    QApplication,
+    QButtonGroup,
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QSlider,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
-spec = importlib.util.spec_from_loader("nu_ctl", SourceFileLoader("nu_ctl", "/usr/bin/nu-audio-ctl"))
+spec = importlib.util.spec_from_loader(
+    "nu_ctl", SourceFileLoader("nu_ctl", "/usr/bin/nu-audio-ctl")
+)
 nu_ctl = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nu_ctl)
 
-THEMES = {
-    "dark": {"bg": "#0e1015", "card": "#161922", "border": "#252a37", "fg": "#e4e7ec", "title": "#ffffff", "sub": "#8b94a8", "btn": "#1e222d", "btn_b": "#2c3242", "btn_fg": "#a0a8b8", "hover": "#252b38", "groove": "#232836", "badge": "#1f2430", "badge_fg": "#38bdf8"},
-    "light": {"bg": "#f3f4f6", "card": "#ffffff", "border": "#d1d5db", "fg": "#111827", "title": "#0f172a", "sub": "#6b7280", "btn": "#e5e7eb", "btn_b": "#cbd5e1", "btn_fg": "#374151", "hover": "#d1d5db", "groove": "#d1d5db", "badge": "#eff6ff", "badge_fg": "#0284c7"},
+EQ_FREQS = [
+    "31Hz", "63Hz", "125Hz", "250Hz", "500Hz",
+    "1kHz", "2kHz", "4kHz", "8kHz", "16kHz",
+]
+
+EQ_PRESETS = {
+    "Flat": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "Music": [4, 3, 1, 0, -1, 0, 2, 3, 4, 4],
+    "Gaming (Footsteps)": [-2, -1, 0, 1, 2, 4, 6, 6, 4, 2],
+    "Cinema": [5, 4, 2, 0, -1, 1, 2, 3, 4, 3],
+    "Bass Boost": [7, 6, 4, 2, 0, 0, 0, 0, 0, 0],
+    "Voice Clarity": [-3, -2, 0, 2, 4, 5, 4, 2, 0, -1],
 }
+
+MIC_BOOST_STEPS = [0, 10, 20, 30]
+
+THEMES = {
+    "dark": {
+        "bg": "#0e1015",
+        "card": "#161922",
+        "border": "#252a37",
+        "fg": "#e4e7ec",
+        "title": "#ffffff",
+        "sub": "#8b94a8",
+        "btn": "#1e222d",
+        "btn_b": "#2c3242",
+        "btn_fg": "#a0a8b8",
+        "hover": "#252b38",
+        "groove": "#232836",
+        "badge": "#1f2430",
+        "badge_fg": "#38bdf8",
+    },
+    "light": {
+        "bg": "#f3f4f6",
+        "card": "#ffffff",
+        "border": "#d1d5db",
+        "fg": "#111827",
+        "title": "#0f172a",
+        "sub": "#6b7280",
+        "btn": "#e5e7eb",
+        "btn_b": "#cbd5e1",
+        "btn_fg": "#374151",
+        "hover": "#d1d5db",
+        "groove": "#d1d5db",
+        "badge": "#eff6ff",
+        "badge_fg": "#0284c7",
+    },
+}
+
 
 def make_qss(c):
     return f"""
@@ -25,64 +89,77 @@ def make_qss(c):
     QLabel#Subtitle {{ font-size: 11px; color: {c['sub']}; }}
     QLabel#Section {{ font-size: 11px; font-weight: 700; color: {c['sub']}; letter-spacing: 1px; }}
     QLabel#DbBadge {{ background-color: {c['badge']}; border: 1px solid {c['border']}; border-radius: 6px; padding: 3px 8px; font-family: monospace; font-weight: 600; color: {c['badge_fg']}; }}
-    QPushButton#SegBtn, QPushButton#MuteBtn, QPushButton#DspBtn {{ background-color: {c['btn']}; border: 1px solid {c['btn_b']}; border-radius: 8px; padding: 8px 12px; font-weight: 600; color: {c['btn_fg']}; }}
+    QTabWidget::pane {{ border: none; }}
+    QTabBar::tab {{ background: {c['btn']}; color: {c['btn_fg']}; border: 1px solid {c['btn_b']}; padding: 8px 16px; border-radius: 8px; margin-right: 6px; font-weight: 600; }}
+    QTabBar::tab:selected {{ background: #dc2626; color: #ffffff; border-color: #ef4444; }}
+    QPushButton#SegBtn, QPushButton#MuteBtn, QPushButton#DspBtn {{ background-color: {c['btn']}; border: 1px solid {c['btn_b']}; border-radius: 8px; padding: 7px 10px; font-weight: 600; color: {c['btn_fg']}; }}
     QPushButton#SegBtn:hover, QPushButton#MuteBtn:hover, QPushButton#DspBtn:hover {{ background-color: {c['hover']}; color: {c['title']}; }}
     QPushButton#SegBtn:checked {{ background-color: #dc2626; border-color: #ef4444; color: #ffffff; }}
     QPushButton#MuteBtn:checked {{ background-color: #991b1b; border-color: #ef4444; color: #fecaca; }}
     QPushButton#DspBtn:checked {{ background-color: #0284c7; border-color: #38bdf8; color: #ffffff; }}
     QPushButton#ActionBtn {{ background-color: #1d4ed8; border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; color: #ffffff; }}
     QPushButton#ActionBtn:hover {{ background-color: #2563eb; }}
+    QComboBox {{ background-color: {c['btn']}; border: 1px solid {c['btn_b']}; border-radius: 8px; padding: 6px 10px; font-weight: 600; }}
     QSlider::groove:horizontal {{ height: 6px; background: {c['groove']}; border-radius: 3px; }}
-    QSlider::sub-page:horizontal {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #dc2626, stop:1 #f87171); border-radius: 3px; }}
-    QSlider::handle:horizontal {{ background: #ffffff; border: 2px solid #ef4444; width: 16px; height: 16px; margin: -6px 0; border-radius: 9px; }}
-    QCheckBox {{ spacing: 8px; font-weight: 500; }}
+    QSlider::sub-page:horizontal {{ background: #dc2626; border-radius: 3px; }}
+    QSlider::handle:horizontal {{ background: #ffffff; border: 2px solid #ef4444; width: 15px; height: 15px; margin: -5px 0; border-radius: 8px; }}
+    QSlider::groove:vertical {{ width: 6px; background: {c['groove']}; border-radius: 3px; }}
+    QSlider::add-page:vertical {{ background: #dc2626; border-radius: 3px; }}
+    QSlider::handle:vertical {{ background: #ffffff; border: 2px solid #ef4444; width: 14px; height: 14px; margin: 0 -5px; border-radius: 8px; }}
     """
+
 
 def detect_system_dark(app):
     try:
-        scheme = app.styleHints().colorScheme()
-        if scheme == Qt.ColorScheme.Dark: return True
-        if scheme == Qt.ColorScheme.Light: return False
+        sc = app.styleHints().colorScheme()
+        if sc == Qt.ColorScheme.Dark:
+            return True
+        if sc == Qt.ColorScheme.Light:
+            return False
     except Exception:
         pass
     try:
-        out = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"], capture_output=True, text=True).stdout
-        if "prefer-dark" in out: return True
-        if "prefer-light" in out or "default" in out: return False
+        out = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        if "prefer-dark" in out:
+            return True
+        if "prefer-light" in out or "default" in out:
+            return False
     except Exception:
         pass
     return app.palette().color(QPalette.ColorRole.Window).lightness() < 128
 
-class NuAudioWindow(QWidget):
+
+class NuAudioSuite(QWidget):
     def __init__(self, app):
         super().__init__()
         self.app = app
         self.state = nu_ctl.load_state()
-        self.setWindowTitle("EVGA NU Audio Control Panel")
-        self.setFixedWidth(480)
+        self.setWindowTitle("EVGA NU Audio Studio")
+        self.setFixedWidth(540)
         self.build_ui()
         self.apply_theme(self.state.get("theme", "system"))
         self.sync_ui()
-        try:
-            self.app.styleHints().colorSchemeChanged.connect(lambda _: self.apply_theme(self.state.get("theme", "system")))
-        except Exception:
-            pass
-
-    def apply_theme(self, mode):
-        self.state["theme"] = mode
-        nu_ctl.save_state(self.state)
-        is_dark = detect_system_dark(self.app) if mode == "system" else (mode == "dark")
-        self.setStyleSheet(make_qss(THEMES["dark" if is_dark else "light"]))
-        if mode in self.theme_btns:
-            self.theme_btns[mode].setChecked(True)
 
     def card(self):
         f = QFrame()
         f.setObjectName("Card")
         l = QVBoxLayout(f)
-        l.setContentsMargins(16, 13, 16, 13)
-        l.setSpacing(9)
+        l.setContentsMargins(14, 12, 14, 12)
+        l.setSpacing(8)
         return f, l
+
+    def apply_theme(self, mode):
+        self.state["theme"] = mode
+        nu_ctl.save_state(self.state)
+        dark = detect_system_dark(self.app) if mode == "system" else (mode == "dark")
+        self.setStyleSheet(make_qss(THEMES["dark" if dark else "light"]))
+        if mode in self.theme_btns:
+            self.theme_btns[mode].setChecked(True)
 
     def build_ui(self):
         root = QVBoxLayout(self)
@@ -90,73 +167,238 @@ class NuAudioWindow(QWidget):
         root.setSpacing(12)
 
         hdr = QHBoxLayout()
-        tbox = QVBoxLayout()
-        t = QLabel("EVGA NU AUDIO"); t.setObjectName("Title")
-        s = QLabel("AKM AK4493 DAC • XMOS 3842:3100 • DS1882"); s.setObjectName("Subtitle")
-        tbox.addWidget(t); tbox.addWidget(s)
-        hdr.addLayout(tbox); hdr.addStretch()
+        tb = QVBoxLayout()
+        t = QLabel("EVGA NU AUDIO STUDIO")
+        t.setObjectName("Title")
+        s = QLabel("AKM AK4493  •  XMOS 3842:3100  •  DS1882  •  3-Zone RGB")
+        s.setObjectName("Subtitle")
+        tb.addWidget(t)
+        tb.addWidget(s)
+        hdr.addLayout(tb)
+        hdr.addStretch()
 
         self.theme_group = QButtonGroup(self)
         self.theme_btns = {}
-        for k, label in [("system", "Auto"), ("dark", "Dark"), ("light", "Light")]:
-            b = QPushButton(label); b.setObjectName("SegBtn"); b.setCheckable(True)
+        for k, lb in [("system", "Auto"), ("dark", "Dark"), ("light", "Light")]:
+            b = QPushButton(lb)
+            b.setObjectName("SegBtn")
+            b.setCheckable(True)
             b.setStyleSheet("padding: 4px 8px; font-size: 11px;")
             b.clicked.connect(lambda _, m=k: self.apply_theme(m))
-            self.theme_group.addButton(b); self.theme_btns[k] = b; hdr.addWidget(b)
+            self.theme_group.addButton(b)
+            self.theme_btns[k] = b
+            hdr.addWidget(b)
         root.addLayout(hdr)
 
-        c_out, l_out = self.card()
-        lbl = QLabel("ANALOG OUTPUT RELAY"); lbl.setObjectName("Section"); l_out.addWidget(lbl)
-        row_out = QHBoxLayout()
-        self.out_group = QButtonGroup(self); self.out_btns = {}
-        for k, txt in [("back", "1/4\" Headphone"), ("rca", "RCA Line-Out"), ("front", "Front Panel")]:
-            b = QPushButton(txt); b.setObjectName("SegBtn"); b.setCheckable(True)
-            b.clicked.connect(lambda _, m=k: self.set_val("output", m))
-            self.out_group.addButton(b); self.out_btns[k] = b; row_out.addWidget(b)
-        l_out.addLayout(row_out)
+        tabs = QTabWidget()
+        tabs.addTab(self.build_hw_tab(), "Hardware & Gain")
+        tabs.addTab(self.build_dsp_tab(), "Equalizer & DSP")
+        tabs.addTab(self.build_rgb_tab(), "RGB Lighting")
+        root.addWidget(tabs)
 
-        row_m = QHBoxLayout()
-        self.hp_mute = QPushButton("Mute Headphone Amp"); self.hp_mute.setObjectName("MuteBtn"); self.hp_mute.setCheckable(True)
-        self.hp_mute.clicked.connect(lambda: self.set_val("hp_mute", self.hp_mute.isChecked()))
-        self.ln_mute = QPushButton("Mute RCA Line-Out"); self.ln_mute.setObjectName("MuteBtn"); self.ln_mute.setCheckable(True)
-        self.ln_mute.clicked.connect(lambda: self.set_val("line_mute", self.ln_mute.isChecked()))
-        row_m.addWidget(self.hp_mute); row_m.addWidget(self.ln_mute); l_out.addLayout(row_m)
-        root.addWidget(c_out)
+        sb = QPushButton("Save Hardware & RGB Profile as Boot Default")
+        sb.setObjectName("ActionBtn")
+        sb.clicked.connect(self.save_boot)
+        root.addWidget(sb)
 
-        c_vol, l_vol = self.card()
-        top_v = QHBoxLayout()
-        vl = QLabel("MAXIM DS1882 ANALOG ATTENUATOR"); vl.setObjectName("Section")
-        self.link_cb = QCheckBox("Link L/R"); self.link_cb.stateChanged.connect(self.on_link)
-        top_v.addWidget(vl); top_v.addStretch(); top_v.addWidget(self.link_cb); l_vol.addLayout(top_v)
-        self.sl_l, self.db_l = self.slider_row(l_vol, "L", lambda v: self.on_slide("L", v))
-        self.sl_r, self.db_r = self.slider_row(l_vol, "R", lambda v: self.on_slide("R", v))
-        root.addWidget(c_vol)
+    def build_hw_tab(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 8, 0, 0)
+        lay.setSpacing(10)
 
-        c_mic, l_mic = self.card()
-        ml = QLabel("MICROPHONE INPUT & PIPEWIRE DSP"); ml.setObjectName("Section"); l_mic.addWidget(ml)
-        row_mic = QHBoxLayout()
-        self.mic_group = QButtonGroup(self); self.mic_btns = {}
-        for k, txt in [("auto", "Mic: Auto"), ("back", "Rear Mic"), ("front", "Front Mic")]:
-            b = QPushButton(txt); b.setObjectName("SegBtn"); b.setCheckable(True)
-            b.clicked.connect(lambda _, m=k: self.set_val("mic", m))
-            self.mic_group.addButton(b); self.mic_btns[k] = b; row_mic.addWidget(b)
-        l_mic.addLayout(row_mic)
+        c1, l1 = self.card()
+        l1.addWidget(self.sec("ANALOG OUTPUT RELAY"))
+        r_out = QHBoxLayout()
+        self.out_group = QButtonGroup(self)
+        self.out_btns = {}
+        for k, txt in [("back", '1/4" Headphone'), ("rca", "RCA Line-Out"), ("front", "Front Panel")]:
+            b = QPushButton(txt)
+            b.setObjectName("SegBtn")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _, m=k: self.set_hw("output", m))
+            self.out_group.addButton(b)
+            self.out_btns[k] = b
+            r_out.addWidget(b)
+        l1.addLayout(r_out)
 
-        self.movie_btn = QPushButton("Plex Night Auto-Leveler"); self.movie_btn.setObjectName("DspBtn"); self.movie_btn.setCheckable(True)
-        self.movie_btn.setChecked("nuaudio_movie_mode" in subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True).stdout)
-        self.movie_btn.clicked.connect(self.toggle_movie)
-        l_mic.addWidget(self.movie_btn)
-        root.addWidget(c_mic)
+        r_m = QHBoxLayout()
+        self.hp_mute = QPushButton("Mute Headphone Amp")
+        self.hp_mute.setObjectName("MuteBtn")
+        self.hp_mute.setCheckable(True)
+        self.hp_mute.clicked.connect(lambda: self.set_hw("hp_mute", self.hp_mute.isChecked()))
+        self.ln_mute = QPushButton("Mute RCA Line-Out")
+        self.ln_mute.setObjectName("MuteBtn")
+        self.ln_mute.setCheckable(True)
+        self.ln_mute.clicked.connect(lambda: self.set_hw("line_mute", self.ln_mute.isChecked()))
+        r_m.addWidget(self.hp_mute)
+        r_m.addWidget(self.ln_mute)
+        l1.addLayout(r_m)
+        lay.addWidget(c1)
 
-        sb = QPushButton("Save Current Hardware Profile as Boot Default"); sb.setObjectName("ActionBtn")
-        sb.clicked.connect(self.save_boot); root.addWidget(sb)
+        c2, l2 = self.card()
+        tv = QHBoxLayout()
+        tv.addWidget(self.sec("MAXIM DS1882 ANALOG ATTENUATOR"))
+        tv.addStretch()
+        self.link_cb = QCheckBox("Link L/R")
+        self.link_cb.stateChanged.connect(self.on_link)
+        tv.addWidget(self.link_cb)
+        l2.addLayout(tv)
+        self.sl_l, self.db_l = self.hslider(l2, "L", lambda v: self.on_slide("L", v))
+        self.sl_r, self.db_r = self.hslider(l2, "R", lambda v: self.on_slide("R", v))
+        lay.addWidget(c2)
 
-    def slider_row(self, lay, ch, cb):
+        c3, l3 = self.card()
+        l3.addWidget(self.sec("MICROPHONE INPUT & HARDWARE PREAMP BOOST"))
+        rm = QHBoxLayout()
+        self.mic_group = QButtonGroup(self)
+        self.mic_btns = {}
+        for k, txt in [("auto", "Auto"), ("back", "Rear Mic"), ("front", "Front Mic")]:
+            b = QPushButton(txt)
+            b.setObjectName("SegBtn")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _, m=k: self.set_hw("mic", m))
+            self.mic_group.addButton(b)
+            self.mic_btns[k] = b
+            rm.addWidget(b)
+        l3.addLayout(rm)
+
+        rb = QHBoxLayout()
+        self.boost_group = QButtonGroup(self)
+        self.boost_btns = {}
+        for db in MIC_BOOST_STEPS:
+            b = QPushButton(f"+{db} dB")
+            b.setObjectName("SegBtn")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _, v=db: self.set_hw("mic_boost", v))
+            self.boost_group.addButton(b)
+            self.boost_btns[db] = b
+            rb.addWidget(b)
+        l3.addLayout(rb)
+        lay.addWidget(c3)
+        return w
+
+    def build_dsp_tab(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 8, 0, 0)
+        lay.setSpacing(10)
+
+        c1, l1 = self.card()
+        top = QHBoxLayout()
+        self.eq_toggle = QCheckBox("Enable 10-Band PipeWire EQ")
+        self.eq_toggle.stateChanged.connect(self.apply_pipewire_dsp)
+        self.preset_cb = QComboBox()
+        self.preset_cb.addItems(list(EQ_PRESETS.keys()))
+        self.preset_cb.currentTextChanged.connect(self.on_preset)
+        top.addWidget(self.eq_toggle)
+        top.addStretch()
+        top.addWidget(self.preset_cb)
+        l1.addLayout(top)
+
+        eq_row = QHBoxLayout()
+        self.eq_sliders = []
+        self.eq_lbls = []
+        for idx, fq in enumerate(EQ_FREQS):
+            col = QVBoxLayout()
+            col.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            vl = QLabel("0dB")
+            vl.setStyleSheet("font-size:10px; font-family:monospace;")
+            sl = QSlider(Qt.Orientation.Vertical)
+            sl.setRange(-12, 12)
+            sl.setFixedHeight(110)
+            sl.valueChanged.connect(lambda val, i=idx, lb=vl: self.on_eq_band(i, val, lb))
+            fl = QLabel(fq)
+            fl.setStyleSheet("font-size:10px;")
+            col.addWidget(vl, 0, Qt.AlignmentFlag.AlignCenter)
+            col.addWidget(sl, 0, Qt.AlignmentFlag.AlignCenter)
+            col.addWidget(fl, 0, Qt.AlignmentFlag.AlignCenter)
+            eq_row.addLayout(col)
+            self.eq_sliders.append(sl)
+            self.eq_lbls.append(vl)
+        l1.addLayout(eq_row)
+        lay.addWidget(c1)
+
+        c2, l2 = self.card()
+        l2.addWidget(self.sec("SMART VOLUME LEVELER (NIGHT MODE)"))
+        rn = QHBoxLayout()
+        self.night_cb = QCheckBox("Enable Dialogue Lift + Explosion Limiter")
+        self.night_cb.stateChanged.connect(self.apply_pipewire_dsp)
+        self.scope_cb = QComboBox()
+        self.scope_cb.addItems(["Plex Only", "System-Wide (All Apps)"])
+        self.scope_cb.currentIndexChanged.connect(self.apply_pipewire_dsp)
+        rn.addWidget(self.night_cb)
+        rn.addStretch()
+        rn.addWidget(self.scope_cb)
+        l2.addLayout(rn)
+        lay.addWidget(c2)
+        return w
+
+    def build_rgb_tab(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 8, 0, 0)
+        lay.setSpacing(10)
+
+        c1, l1 = self.card()
+        l1.addWidget(self.sec("RGB LIGHTING EFFECT MODE"))
+        rm = QHBoxLayout()
+        self.led_group = QButtonGroup(self)
+        self.led_btns = {}
+        for k, txt in [
+            ("off", "Off"),
+            ("static", "Static"),
+            ("breathing", "Breathe"),
+            ("rainbow", "Rainbow"),
+            ("cycle", "Cycle"),
+            ("reactive", "Music"),
+        ]:
+            b = QPushButton(txt)
+            b.setObjectName("SegBtn")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _, m=k: self.set_led("led_mode", m))
+            self.led_group.addButton(b)
+            self.led_btns[k] = b
+            rm.addWidget(b)
+        l1.addLayout(rm)
+        self.bri_sl, self.bri_lbl = self.hslider(l1, "Bri", self.on_bri)
+        lay.addWidget(c1)
+
+        c2, l2 = self.card()
+        l2.addWidget(self.sec("INDEPENDENT RGB ZONES"))
+        rz = QHBoxLayout()
+        self.zone_btns = {}
+        for k, name in [("led_a", "Zone A (Logo)"), ("led_b", "Zone B (Edge)"), ("led_c", "Zone C (Jacks)")]:
+            b = QPushButton(name)
+            b.setMinimumHeight(42)
+            b.clicked.connect(lambda _, zk=k: self.pick_color(zk))
+            self.zone_btns[k] = b
+            rz.addWidget(b)
+        l2.addLayout(rz)
+        lay.addWidget(c2)
+        return w
+
+    def sec(self, txt):
+        l = QLabel(txt)
+        l.setObjectName("Section")
+        return l
+
+    def hslider(self, lay, tag, cb):
         r = QHBoxLayout()
-        t = QLabel(ch); t.setFixedWidth(16); t.setStyleSheet("font-weight:700;")
-        sl = QSlider(Qt.Orientation.Horizontal); sl.setRange(0, 100); sl.valueChanged.connect(cb)
-        bg = QLabel("0 dB (100%)"); bg.setObjectName("DbBadge"); bg.setFixedWidth(96); bg.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        r.addWidget(t); r.addWidget(sl); r.addWidget(bg); lay.addLayout(r)
+        t = QLabel(tag)
+        t.setFixedWidth(22)
+        t.setStyleSheet("font-weight:700;")
+        sl = QSlider(Qt.Orientation.Horizontal)
+        sl.setRange(0, 100)
+        sl.valueChanged.connect(cb)
+        bg = QLabel("100%")
+        bg.setObjectName("DbBadge")
+        bg.setFixedWidth(96)
+        bg.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        r.addWidget(t)
+        r.addWidget(sl)
+        r.addWidget(bg)
+        lay.addLayout(r)
         return sl, bg
 
     def fmt_db(self, v):
@@ -166,48 +408,210 @@ class NuAudioWindow(QWidget):
     def sync_ui(self):
         self.out_btns.get(self.state.get("output", "back"), self.out_btns["back"]).setChecked(True)
         self.mic_btns.get(self.state.get("mic", "auto"), self.mic_btns["auto"]).setChecked(True)
+        self.boost_btns.get(self.state.get("mic_boost", 0), self.boost_btns[0]).setChecked(True)
+        self.led_btns.get(self.state.get("led_mode", "static"), self.led_btns["static"]).setChecked(True)
         self.hp_mute.setChecked(self.state.get("hp_mute", False))
         self.ln_mute.setChecked(self.state.get("line_mute", False))
         self.link_cb.setChecked(self.state.get("hp_link", True))
+
         for sl, db, k in [(self.sl_l, self.db_l, "hp_vol_l"), (self.sl_r, self.db_r, "hp_vol_r")]:
-            sl.blockSignals(True); sl.setValue(self.state.get(k, 100)); sl.blockSignals(False)
+            sl.blockSignals(True)
+            sl.setValue(self.state.get(k, 100))
+            sl.blockSignals(False)
             db.setText(self.fmt_db(sl.value()))
 
-    def push_hw(self):
-        try: nu_ctl.apply_hardware(self.state)
-        except Exception as e: QMessageBox.warning(self, "Hardware Error", str(e))
+        self.bri_sl.blockSignals(True)
+        self.bri_sl.setValue(self.state.get("led_brightness", 100))
+        self.bri_sl.blockSignals(False)
+        self.bri_lbl.setText(f"{self.bri_sl.value()}%")
 
-    def set_val(self, k, v):
-        self.state[k] = v; self.push_hw()
+        for zk in ["led_a", "led_b", "led_c"]:
+            hx = self.state.get(zk, "#ff0000")
+            self.zone_btns[zk].setStyleSheet(
+                f"background-color: {hx}; color: #ffffff; font-weight: 700; border-radius: 8px; border: 1px solid #444;"
+            )
+
+        self.eq_toggle.blockSignals(True)
+        self.eq_toggle.setChecked(self.state.get("eq_enabled", False))
+        self.eq_toggle.blockSignals(False)
+
+        self.night_cb.blockSignals(True)
+        self.night_cb.setChecked(self.state.get("night_mode", True))
+        self.night_cb.blockSignals(False)
+
+        self.scope_cb.blockSignals(True)
+        self.scope_cb.setCurrentIndex(1 if self.state.get("night_scope") == "all" else 0)
+        self.scope_cb.blockSignals(False)
+
+        bands = list(self.state.get("eq_bands", [0] * 10))
+        for i, sl in enumerate(self.eq_sliders):
+            v = int(bands[i]) if i < len(bands) else 0
+            sl.blockSignals(True)
+            sl.setValue(v)
+            sl.blockSignals(False)
+            self.eq_lbls[i].setText(f"{v:+d}dB")
+
+    def set_hw(self, k, v):
+        self.state[k] = v
+        try:
+            nu_ctl.apply_all(self.state, send_led=False)
+        except Exception as e:
+            QMessageBox.warning(self, "Hardware Error", str(e))
+
+    def set_led(self, k, v):
+        self.state[k] = v
+        try:
+            nu_ctl.apply_all(self.state, send_led=True)
+        except Exception as e:
+            QMessageBox.warning(self, "RGB Error", str(e))
+
+    def on_bri(self, v):
+        self.state["led_brightness"] = v
+        self.bri_lbl.setText(f"{v}%")
+        self.set_led("led_brightness", v)
+
+    def pick_color(self, zk):
+        col = QColorDialog.getColor(QColor(self.state.get(zk, "#ff0000")), self, "Select Zone LED Color")
+        if col.isValid():
+            hx = col.name()
+            self.zone_btns[zk].setStyleSheet(
+                f"background-color: {hx}; color: #ffffff; font-weight: 700; border-radius: 8px; border: 1px solid #444;"
+            )
+            self.set_led(zk, hx)
 
     def on_link(self):
         self.state["hp_link"] = self.link_cb.isChecked()
-        if self.state["hp_link"]: self.sl_r.setValue(self.sl_l.value())
+        if self.state["hp_link"]:
+            self.sl_r.setValue(self.sl_l.value())
         nu_ctl.save_state(self.state)
 
     def on_slide(self, ch, val):
         if ch == "L" or self.state.get("hp_link", True):
-            self.state["hp_vol_l"] = val; self.db_l.setText(self.fmt_db(val))
-            self.sl_l.blockSignals(True); self.sl_l.setValue(val); self.sl_l.blockSignals(False)
+            self.state["hp_vol_l"] = val
+            self.db_l.setText(self.fmt_db(val))
+            self.sl_l.blockSignals(True)
+            self.sl_l.setValue(val)
+            self.sl_l.blockSignals(False)
         if ch == "R" or self.state.get("hp_link", True):
-            self.state["hp_vol_r"] = val; self.db_r.setText(self.fmt_db(val))
-            self.sl_r.blockSignals(True); self.sl_r.setValue(val); self.sl_r.blockSignals(False)
-        self.push_hw()
+            self.state["hp_vol_r"] = val
+            self.db_r.setText(self.fmt_db(val))
+            self.sl_r.blockSignals(True)
+            self.sl_r.setValue(val)
+            self.sl_r.blockSignals(False)
+        self.set_hw("hp_vol_l", self.state["hp_vol_l"])
 
-    def toggle_movie(self):
-        act = self.movie_btn.isChecked()
-        tgt = "nuaudio_movie_mode" if act else "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
-        out = subprocess.run(["pactl", "list", "sink-inputs"], capture_output=True, text=True).stdout
-        sid = None
-        for ln in out.splitlines():
-            if ln.startswith("Sink Input #"): sid = ln.split("#")[1].strip()
-            elif 'application.name = "Plex"' in ln and sid: subprocess.run(["pactl", "move-sink-input", sid, tgt])
+    def on_preset(self, name):
+        vals = EQ_PRESETS.get(name, [0] * 10)
+        self.state["eq_preset"] = name
+        self.state["eq_bands"] = list(vals)
+        for i, v in enumerate(vals):
+            self.eq_sliders[i].blockSignals(True)
+            self.eq_sliders[i].setValue(v)
+            self.eq_sliders[i].blockSignals(False)
+            self.eq_lbls[i].setText(f"{v:+d}dB")
+        self.apply_pipewire_dsp()
+
+    def on_eq_band(self, idx, val, lbl):
+        lbl.setText(f"{val:+d}dB")
+        bands = list(self.state.get("eq_bands", [0] * 10))
+        while len(bands) < 10:
+            bands.append(0)
+        bands[idx] = val
+        self.state["eq_bands"] = bands
+        self.apply_pipewire_dsp()
+
+    def apply_pipewire_dsp(self):
+        eq_on = self.eq_toggle.isChecked()
+        ng_on = self.night_cb.isChecked()
+        scope_all = self.scope_cb.currentIndex() == 1
+        self.state["eq_enabled"] = eq_on
+        self.state["night_mode"] = ng_on
+        self.state["night_scope"] = "all" if scope_all else "plex"
+        nu_ctl.save_state(self.state)
+
+        conf_dir = os.path.expanduser("~/.config/pipewire/pipewire.conf.d")
+        os.makedirs(conf_dir, exist_ok=True)
+        conf_path = os.path.join(conf_dir, "99-plex-movie-mode.conf")
+
+        b = list(self.state.get("eq_bands", [0] * 10))
+        while len(b) < 10:
+            b.append(0)
+        mbeq = (
+            [b[0], b[0], b[1], b[2], b[3], b[3], b[4], b[5], b[5], b[6], b[7], b[7], b[8], b[9], b[9]]
+            if eq_on
+            else [0.0] * 15
+        )
+        ctrl = "\n".join(
+            f'                            "{k}" = {float(v)}'
+            for k, v in zip(
+                [
+                    "50Hz", "100Hz", "156Hz", "220Hz", "311Hz",
+                    "440Hz", "622Hz", "880Hz", "1250Hz", "1750Hz",
+                    "2500Hz", "3500Hz", "5000Hz", "10000Hz", "20000Hz",
+                ],
+                mbeq,
+            )
+        )
+        thr = -24.0 if ng_on else 0.0
+        rat = 6.0 if ng_on else 1.0
+        mkp = 4.0 if ng_on else 0.0
+        conf = f"""context.modules = [
+{{ name = libpipewire-module-filter-chain
+args = {{
+node.description = "Nu Audio Studio DSP"
+media.name       = "Nu Audio Studio DSP"
+filter.graph = {{
+nodes = [
+{{ type = ladspa name = eq plugin = mbeq_1197 label = mbeq control = {{
+{ctrl}
+                    }} }}
+{{ type = ladspa name = comp plugin = sc4_1882 label = sc4 control = {{ "RMS/peak" = 0.0 "Attack time (ms)" = 15.0 "Release time (ms)" = 400.0 "Threshold level (dB)" = {thr} "Ratio (1:n)" = {rat} "Knee radius (dB)" = 6.0 "Makeup gain (dB)" = {mkp} }} }}
+{{ type = ladspa name = lim plugin = fast_lookahead_limiter_1913 label = fastLookaheadLimiter control = {{ "Input Gain (dB)" = 0.0 "Limit (dB)" = -6.0 "Release Time (s)" = 0.08 }} }}
+]
+links = [
+{{ output = "eq:Left output" input = "comp:Left input" }}
+{{ output = "eq:Right output" input = "comp:Right input" }}
+{{ output = "comp:Left output" input = "lim:Input 1" }}
+{{ output = "comp:Right output" input = "lim:Input 2" }}
+]
+}}
+capture.props = {{ node.name = "nuaudio_movie_mode" media.class = Audio/Sink audio.channels = 2 audio.position = [ FL FR ] }}
+playback.props = {{ node.name = "nuaudio_movie_mode_out" node.passive = true target.object = "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40" }}
+}}
+}}
+]"""
+        with open(conf_path, "w", encoding="utf-8") as f:
+            f.write(conf)
+
+        subprocess.run(["systemctl", "--user", "restart", "pipewire", "wireplumber"], check=False)
+        raw = "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
+        subprocess.run(
+            ["pactl", "set-default-sink", "nuaudio_movie_mode" if (eq_on or (ng_on and scope_all)) else raw],
+            check=False,
+        )
 
     def save_boot(self):
-        rule = f'SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", MODE="0664", GROUP="audio"\nACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", RUN+="/usr/bin/nu-audio-ctl --output {self.state["output"]} --hp-vol-l {self.state["hp_vol_l"]} --hp-vol-r {self.state["hp_vol_r"]} --mic {self.state["mic"]}"\n'
-        res = subprocess.run(["pkexec", "sh", "-c", f"printf '%s' {repr(rule)} > /etc/udev/rules.d/99-evga-nu-audio.rules && udevadm control --reload-rules"], capture_output=True, text=True)
-        QMessageBox.information(self, "Saved", "Boot udev rule updated.") if res.returncode == 0 else QMessageBox.warning(self, "Error", res.stderr)
+        st = self.state
+        cmd = (
+            f"/usr/bin/nu-audio-ctl --output {st.get('output', 'back')} "
+            f"--hp-vol-l {st.get('hp_vol_l', 100)} --hp-vol-r {st.get('hp_vol_r', 100)} "
+            f"--mic {st.get('mic', 'auto')} --mic-boost {st.get('mic_boost', 0)} "
+            f"--led-mode {st.get('led_mode', 'static')} --led-brightness {st.get('led_brightness', 100)}"
+        )
+        rule = (
+            'SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0664", GROUP="audio"\n'
+            f'ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", RUN+="{cmd}"\n'
+        )
+        shell_cmd = f"printf '%s' {shlex.quote(rule)} > /etc/udev/rules.d/99-evga-nu-audio.rules && udevadm control --reload-rules"
+        res = subprocess.run(["pkexec", "sh", "-c", shell_cmd], capture_output=True, text=True, check=False)
+        if res.returncode == 0:
+            QMessageBox.information(self, "Saved", "Boot udev rule updated.")
+        else:
+            QMessageBox.warning(self, "Error", res.stderr or "Failed to update udev rule.")
+
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
-    w = NuAudioWindow(app); w.show(); sys.exit(app.exec())
+    w = NuAudioSuite(app)
+    w.show()
+    sys.exit(app.exec())

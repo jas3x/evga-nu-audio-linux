@@ -4,15 +4,24 @@ import argparse, json, os, sys, usb.core
 VID, PID = 0x3842, 0x3100
 OUT_MODES = {"auto": 0x80, "rca": 0x80, "lineout": 0x80, "back": 0xC0, "headphone": 0xC0, "front": 0xC1}
 MIC_MODES = {"auto": 0x80, "back": 0xC0, "front": 0xC1}
+MIC_BOOST = {0: 0x00, 10: 0x08, 20: 0x10, 30: 0x18}
+LED_MODES = {"off": 0, "static": 1, "breathing": 2, "rainbow": 3, "cycle": 4, "reactive": 9}
 STATE_PATH = os.path.expanduser("~/.config/nu-audio-ctl/state.json")
-DEFAULT_STATE = {"output": "back", "hp_vol_l": 100, "hp_vol_r": 100, "hp_link": True, "hp_mute": False, "line_mute": False, "mic": "auto", "theme": "system"}
+
+DEFAULT_STATE = {
+    "output": "back", "hp_vol_l": 100, "hp_vol_r": 100, "hp_link": True,
+    "hp_mute": False, "line_mute": False, "mic": "auto", "mic_boost": 0,
+    "theme": "system", "eq_enabled": False, "eq_preset": "Flat",
+    "eq_bands": [0.0]*10, "night_mode": True, "night_scope": "plex",
+    "led_mode": "static", "led_brightness": 100,
+    "led_a": "#ff0000", "led_b": "#00ff00", "led_c": "#0066ff"
+}
 
 def load_state():
-    st = DEFAULT_STATE.copy()
+    st = json.loads(json.dumps(DEFAULT_STATE))
     try:
         if os.path.exists(STATE_PATH):
-            with open(STATE_PATH) as f:
-                st.update(json.load(f))
+            st.update(json.load(open(STATE_PATH)))
     except Exception:
         pass
     return st
@@ -20,8 +29,7 @@ def load_state():
 def save_state(st):
     try:
         os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
-        with open(STATE_PATH, "w") as f:
-            json.dump(st, f, indent=2)
+        json.dump(st, open(STATE_PATH, "w"), indent=2)
     except Exception:
         pass
 
@@ -29,7 +37,12 @@ def vol_to_atten(vol):
     v = max(0, min(100, int(vol)))
     return max(0, min(0x3F, 0x32 - (v // 2))) if v > 0 else 0x3F
 
-def apply_hardware(st):
+def hex_to_rgb(h):
+    h = h.lstrip("#")
+    if len(h) != 6: return (255, 0, 0)
+    return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
+
+def send_packets(packets):
     dev = usb.core.find(idVendor=VID, idProduct=PID)
     if not dev:
         raise RuntimeError("EVGA NU Audio (3842:3100) not found.")
@@ -41,23 +54,52 @@ def apply_hardware(st):
     except usb.core.USBError as e:
         raise PermissionError(f"USB permission error on interface 1: {e}\nRun with sudo or install udev rules.")
     try:
-        buf = bytearray(64)
-        buf[0:3] = b"\xEA\x01\x11"
-        buf[0x14] = 0xC0 if st["hp_mute"] else 0x80
-        buf[0x15] = vol_to_atten(st["hp_vol_l"])
-        buf[0x16] = vol_to_atten(st["hp_vol_r"])
-        buf[0x18] = MIC_MODES.get(st["mic"], 0x80)
-        buf[0x19] = 0x81 if st["line_mute"] else 0x80
-        buf[0x1A] = OUT_MODES.get(st["output"], 0xC0)
-        dev.ctrl_transfer(0x21, 0x09, 0x0300, 1, buf, timeout=2000)
-        save_state(st)
+        for pkt in packets:
+            dev.ctrl_transfer(0x21, 0x09, 0x0300, 1, pkt, timeout=2000)
     finally:
         if reattach:
             try: dev.attach_kernel_driver(1)
             except usb.core.USBError: pass
 
+def build_audio_pkt(st):
+    buf = bytearray(64)
+    buf[0:3] = b"\xEA\x01\x11"
+    boost = MIC_BOOST.get(int(st.get("mic_boost", 0)), 0x00)
+    buf[0x0C] = buf[0x0E] = 0x80
+    buf[0x0D] = buf[0x0F] = boost
+    buf[0x14] = 0xC0 if st.get("hp_mute") else 0x80
+    buf[0x15] = vol_to_atten(st.get("hp_vol_l", 100))
+    buf[0x16] = vol_to_atten(st.get("hp_vol_r", 100))
+    buf[0x18] = MIC_MODES.get(st.get("mic", "auto"), 0x80)
+    buf[0x19] = 0x81 if st.get("line_mute") else 0x80
+    buf[0x1A] = OUT_MODES.get(st.get("output", "back"), 0xC0)
+    return buf
+
+def build_led_pkt(st):
+    buf = bytearray(64)
+    buf[0:3] = b"\xEA\x01\x20"
+    buf[4] = LED_MODES.get(st.get("led_mode", "static"), 1)
+    bri = int(max(0, min(100, st.get("led_brightness", 100))) * 255 / 100)
+    ra, ga, ba = hex_to_rgb(st.get("led_a", "#ff0000"))
+    rb, gb, bb = hex_to_rgb(st.get("led_b", "#00ff00"))
+    rc, gc, bc = hex_to_rgb(st.get("led_c", "#0066ff"))
+    buf[0x21], buf[0x22] = 1, bri
+    buf[0x23], buf[0x24], buf[0x25], buf[0x26] = 1, ra, ga, ba
+    buf[0x27], buf[0x28] = 1, bri
+    buf[0x29], buf[0x2A], buf[0x2B], buf[0x2C] = 1, rb, gb, bb
+    buf[0x2D], buf[0x2E] = 1, bri
+    buf[0x2F], buf[0x30], buf[0x31], buf[0x32] = 1, rc, gc, bc
+    return buf
+
+def apply_all(st, send_led=True):
+    pkts = [build_audio_pkt(st)]
+    if send_led:
+        pkts.append(build_led_pkt(st))
+    send_packets(pkts)
+    save_state(st)
+
 def main():
-    p = argparse.ArgumentParser(description="EVGA NU Audio (3842:3100) Linux Hardware Controller")
+    p = argparse.ArgumentParser(description="EVGA NU Audio (3842:3100) Linux Hardware & RGB Controller")
     p.add_argument("-o", "--output", choices=list(OUT_MODES))
     p.add_argument("-v", "--hp-vol", type=int)
     p.add_argument("--hp-vol-l", type=int)
@@ -65,7 +107,12 @@ def main():
     p.add_argument("--hp-mute", choices=["on", "off"])
     p.add_argument("--line-mute", choices=["on", "off"])
     p.add_argument("--mic", choices=list(MIC_MODES))
+    p.add_argument("--mic-boost", type=int, choices=[0, 10, 20, 30])
+    p.add_argument("--led-mode", choices=list(LED_MODES))
+    p.add_argument("--led-brightness", type=int)
+    p.add_argument("--led-color", help="Set all 3 RGB zones to hex color (e.g. #ff0000)")
     args = p.parse_args()
+
     st = load_state()
     if args.output is not None: st["output"] = args.output
     if args.hp_vol is not None: st["hp_vol_l"] = st["hp_vol_r"] = args.hp_vol
@@ -74,9 +121,15 @@ def main():
     if args.hp_mute is not None: st["hp_mute"] = (args.hp_mute == "on")
     if args.line_mute is not None: st["line_mute"] = (args.line_mute == "on")
     if args.mic is not None: st["mic"] = args.mic
+    if args.mic_boost is not None: st["mic_boost"] = args.mic_boost
+    if args.led_mode is not None: st["led_mode"] = args.led_mode
+    if args.led_brightness is not None: st["led_brightness"] = args.led_brightness
+    if args.led_color is not None:
+        st["led_a"] = st["led_b"] = st["led_c"] = args.led_color
+
     try:
-        apply_hardware(st)
-        print(f"OK: output={st['output']}, hp={st['hp_vol_l']}%/{st['hp_vol_r']}%, hp_mute={st['hp_mute']}, line_mute={st['line_mute']}, mic={st['mic']}")
+        apply_all(st, send_led=True)
+        print(f"OK: out={st['output']} hp={st['hp_vol_l']}%/{st['hp_vol_r']}% mic={st['mic']}(+{st['mic_boost']}dB) led={st['led_mode']}@{st['led_brightness']}%")
     except Exception as e:
         sys.exit(str(e))
 
