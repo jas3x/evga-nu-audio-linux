@@ -47,6 +47,25 @@ EQ_PRESETS = {
 
 MIC_BOOST_STEPS = [0, 10, 20, 30]
 
+# (threshold_db, ratio, makeup_gain_db)
+COMP_MODES = {
+    "Off": (0.0, 1.0, 0.0),
+    "Softer": (-26.0, 3.0, 2.0),
+    "Balanced": (-20.0, 4.5, 4.0),
+    "Louder": (-14.0, 6.0, 6.0),
+}
+
+# (reverb_time_s, damping, dry_wet_mix) or None for Off
+REVERB_ROOMS = {
+    "Off": None,
+    "Small Room": (0.4, 0.7, 0.15),
+    "Living Room": (0.8, 0.55, 0.22),
+    "Concert Hall": (1.8, 0.4, 0.30),
+    "Studio": (0.6, 0.65, 0.18),
+    "Arena": (2.6, 0.3, 0.35),
+    "Bath": (1.2, 0.25, 0.28),
+}
+
 THEMES = {
     "dark": {
         "bg": "#0e1015",
@@ -151,6 +170,11 @@ class NuAudioSuite(QWidget):
         l.setContentsMargins(14, 12, 14, 12)
         l.setSpacing(8)
         return f, l
+
+    def sec(self, txt):
+        l = QLabel(txt)
+        l.setObjectName("Section")
+        return l
 
     def apply_theme(self, mode):
         self.state["theme"] = mode
@@ -281,11 +305,11 @@ class NuAudioSuite(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 8, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(8)
 
         c1, l1 = self.card()
         top = QHBoxLayout()
-        self.eq_toggle = QCheckBox("Enable 10-Band Equalizer")
+        self.eq_toggle = QCheckBox("10-Band Equalizer")
         self.eq_toggle.stateChanged.connect(self.apply_pipewire_dsp)
         self.preset_cb = QComboBox()
         self.preset_cb.addItems(list(EQ_PRESETS.keys()))
@@ -305,7 +329,7 @@ class NuAudioSuite(QWidget):
             vl.setStyleSheet("font-size:10px; font-family:monospace;")
             sl = QSlider(Qt.Orientation.Vertical)
             sl.setRange(-12, 12)
-            sl.setFixedHeight(110)
+            sl.setFixedHeight(85)
             sl.valueChanged.connect(lambda val, i=idx, lb=vl: self.on_eq_band(i, val, lb))
             fl = QLabel(fq)
             fl.setStyleSheet("font-size:10px;")
@@ -319,12 +343,55 @@ class NuAudioSuite(QWidget):
         lay.addWidget(c1)
 
         c2, l2 = self.card()
-        l2.addWidget(self.sec("NAHIMIC AUDIO EFFECTS"))
-        self.stab_cb = QCheckBox("Enable Volume Stabilizer (Smart Volume Normalization)")
-        self.stab_cb.stateChanged.connect(self.apply_pipewire_dsp)
-        l2.addWidget(self.stab_cb)
+        l2.addWidget(self.sec("NAHIMIC ENHANCEMENTS (BASS / VOICE / TREBLE)"))
+        self.bass_cb, self.bass_sl, self.bass_lbl = self.boost_row(l2, "Bass Boost")
+        self.voice_cb, self.voice_sl, self.voice_lbl = self.boost_row(l2, "Voice Clarity")
+        self.treb_cb, self.treb_sl, self.treb_lbl = self.boost_row(l2, "Treble Boost")
         lay.addWidget(c2)
+
+        c3, l3 = self.card()
+        r_comp = QHBoxLayout()
+        r_comp.addWidget(self.sec("SMART LOUDNESS"))
+        self.comp_group = QButtonGroup(self)
+        self.comp_btns = {}
+        for mode in ["Off", "Softer", "Balanced", "Louder"]:
+            b = QPushButton(mode)
+            b.setObjectName("SegBtn")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _, m=mode: self.set_dsp_mode("comp_mode", m))
+            self.comp_group.addButton(b)
+            self.comp_btns[mode] = b
+            r_comp.addWidget(b)
+        l3.addLayout(r_comp)
+
+        r_rev = QHBoxLayout()
+        r_rev.addWidget(self.sec("REVERB ROOM"))
+        self.rev_cb = QComboBox()
+        self.rev_cb.addItems(list(REVERB_ROOMS.keys()))
+        self.rev_cb.currentTextChanged.connect(lambda m: self.set_dsp_mode("reverb_room", m))
+        r_rev.addStretch()
+        r_rev.addWidget(self.rev_cb)
+        l3.addLayout(r_rev)
+        lay.addWidget(c3)
         return w
+
+    def boost_row(self, lay, title):
+        r = QHBoxLayout()
+        cb = QCheckBox(title)
+        cb.setFixedWidth(120)
+        cb.stateChanged.connect(self.apply_pipewire_dsp)
+        sl = QSlider(Qt.Orientation.Horizontal)
+        sl.setRange(0, 12)
+        lb = QLabel("+0 dB")
+        lb.setObjectName("DbBadge")
+        lb.setFixedWidth(68)
+        lb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sl.valueChanged.connect(lambda v, l=lb: (l.setText(f"+{v} dB"), self.apply_pipewire_dsp()))
+        r.addWidget(cb)
+        r.addWidget(sl)
+        r.addWidget(lb)
+        lay.addLayout(r)
+        return cb, sl, lb
 
     def build_rgb_tab(self):
         w = QWidget()
@@ -370,11 +437,6 @@ class NuAudioSuite(QWidget):
         lay.addWidget(c2)
         return w
 
-    def sec(self, txt):
-        l = QLabel(txt)
-        l.setObjectName("Section")
-        return l
-
     def hslider(self, lay, tag, cb):
         r = QHBoxLayout()
         t = QLabel(tag)
@@ -402,6 +464,10 @@ class NuAudioSuite(QWidget):
         self.mic_btns.get(self.state.get("mic", "auto"), self.mic_btns["auto"]).setChecked(True)
         self.boost_btns.get(self.state.get("mic_boost", 0), self.boost_btns[0]).setChecked(True)
         self.led_btns.get(self.state.get("led_mode", "static"), self.led_btns["static"]).setChecked(True)
+        self.comp_btns.get(self.state.get("comp_mode", "Off"), self.comp_btns["Off"]).setChecked(True)
+        self.rev_cb.blockSignals(True)
+        self.rev_cb.setCurrentText(self.state.get("reverb_room", "Off"))
+        self.rev_cb.blockSignals(False)
         self.hp_mute.setChecked(self.state.get("hp_mute", False))
         self.ln_mute.setChecked(self.state.get("line_mute", False))
         self.link_cb.setChecked(self.state.get("hp_link", True))
@@ -427,9 +493,19 @@ class NuAudioSuite(QWidget):
         self.eq_toggle.setChecked(self.state.get("eq_enabled", False))
         self.eq_toggle.blockSignals(False)
 
-        self.stab_cb.blockSignals(True)
-        self.stab_cb.setChecked(self.state.get("vol_stabilizer", False))
-        self.stab_cb.blockSignals(False)
+        for cb, sl, lb, sk, gk in [
+            (self.bass_cb, self.bass_sl, self.bass_lbl, "bass_on", "bass_gain"),
+            (self.voice_cb, self.voice_sl, self.voice_lbl, "voice_on", "voice_gain"),
+            (self.treb_cb, self.treb_sl, self.treb_lbl, "treb_on", "treb_gain"),
+        ]:
+            cb.blockSignals(True)
+            cb.setChecked(self.state.get(sk, False))
+            cb.blockSignals(False)
+            g = int(self.state.get(gk, 4))
+            sl.blockSignals(True)
+            sl.setValue(g)
+            sl.blockSignals(False)
+            lb.setText(f"+{g} dB")
 
         bands = list(self.state.get("eq_bands", [0] * 10))
         for i, sl in enumerate(self.eq_sliders):
@@ -452,6 +528,10 @@ class NuAudioSuite(QWidget):
             nu_ctl.apply_all(self.state, send_led=True)
         except Exception as e:
             QMessageBox.warning(self, "RGB Error", str(e))
+
+    def set_dsp_mode(self, k, v):
+        self.state[k] = v
+        self.apply_pipewire_dsp()
 
     def on_bri(self, v):
         self.state["led_brightness"] = v
@@ -510,9 +590,21 @@ class NuAudioSuite(QWidget):
 
     def apply_pipewire_dsp(self):
         eq_on = self.eq_toggle.isChecked()
-        st_on = self.stab_cb.isChecked()
-        self.state["eq_enabled"] = eq_on
-        self.state["vol_stabilizer"] = st_on
+        comp_m = self.state.get("comp_mode", "Off")
+        rev_m = self.rev_cb.currentText()
+        b_on, v_on, t_on = self.bass_cb.isChecked(), self.voice_cb.isChecked(), self.treb_cb.isChecked()
+        b_g, v_g, t_g = self.bass_sl.value(), self.voice_sl.value(), self.treb_sl.value()
+        self.state.update({
+            "eq_enabled": eq_on,
+            "comp_mode": comp_m,
+            "reverb_room": rev_m,
+            "bass_on": b_on,
+            "bass_gain": b_g,
+            "voice_on": v_on,
+            "voice_gain": v_g,
+            "treb_on": t_on,
+            "treb_gain": t_g,
+        })
         nu_ctl.save_state(self.state)
 
         conf_dir = os.path.expanduser("~/.config/pipewire/pipewire.conf.d")
@@ -520,7 +612,7 @@ class NuAudioSuite(QWidget):
         conf_path = os.path.join(conf_dir, "99-nuaudio-dsp.conf")
         raw = "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
 
-        if not eq_on and not st_on:
+        if not any([eq_on, comp_m != "Off", rev_m != "Off", b_on, v_on, t_on]):
             if os.path.exists(conf_path):
                 os.remove(conf_path)
             subprocess.run(["systemctl", "--user", "restart", "pipewire", "wireplumber"], check=False)
@@ -535,8 +627,19 @@ class NuAudioSuite(QWidget):
             if eq_on
             else [0.0] * 15
         )
+        if b_on:
+            for i in (0, 1, 2, 3):
+                mbeq[i] += b_g
+        if v_on:
+            for i in (7, 8, 9, 10):
+                mbeq[i] += v_g
+        if t_on:
+            for i in (11, 12, 13, 14):
+                mbeq[i] += t_g
+
+        mbeq = [max(-24.0, min(24.0, float(x))) for x in mbeq]
         ctrl = "\n".join(
-            f'                            "{k}" = {float(v)}'
+            f'                            "{k}" = {v}'
             for k, v in zip(
                 [
                     "50Hz", "100Hz", "156Hz", "220Hz", "311Hz",
@@ -546,7 +649,8 @@ class NuAudioSuite(QWidget):
                 mbeq,
             )
         )
-        thr, rat, mkp = (-22.0, 4.0, 3.0) if st_on else (0.0, 1.0, 0.0)
+        thr, rat, mkp = COMP_MODES.get(comp_m, (0.0, 1.0, 0.0))
+        r_time, r_damp, r_wet = REVERB_ROOMS.get(rev_m) or (0.5, 0.5, 0.0)
         conf = f"""context.modules = [
 {{ name = libpipewire-module-filter-chain
 args = {{
@@ -558,8 +662,13 @@ nodes = [
 {ctrl}
 }} }}
 {{ type = ladspa name = comp plugin = sc4_1882 label = sc4 control = {{ "RMS/peak" = 0.0 "Attack time (ms)" = 15.0 "Release time (ms)" = 400.0 "Threshold level (dB)" = {thr} "Ratio (1:n)" = {rat} "Knee radius (dB)" = 6.0 "Makeup gain (dB)" = {mkp} }} }}
+{{ type = ladspa name = rev plugin = plate_1423 label = plate control = {{ "Reverb time" = {r_time} "Damping" = {r_damp} "Dry/wet mix" = {r_wet} }} }}
 ]
-links = [ {{ output = "eq:Left output" input = "comp:Left input" }} {{ output = "eq:Right output" input = "comp:Right input" }} ]
+links = [
+{{ output = "eq:Left output" input = "comp:Left input" }}
+{{ output = "eq:Right output" input = "comp:Right input" }}
+{{ output = "comp:Left output" input = "rev:Input" }}
+]
 }}
 capture.props = {{ node.name = "nuaudio_dsp" media.class = Audio/Sink audio.channels = 2 audio.position = [ FL FR ] }}
 playback.props = {{ node.name = "nuaudio_dsp_out" node.passive = true target.object = "{raw}" }}
