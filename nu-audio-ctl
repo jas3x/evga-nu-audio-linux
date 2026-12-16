@@ -159,11 +159,18 @@ def remove_if_exists(path):
     return False
 
 def restart_pipewire():
-    try:
-        subprocess.run(["systemctl", "--user", "restart", "pipewire", "wireplumber"], check=False,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except FileNotFoundError:
-        pass
+    # Stop and start the user audio stack cleanly. A bare restart can leave
+    # the ALSA graph frozen; closing the sockets first avoids that.
+    units = ["pipewire.socket", "pipewire-pulse.socket",
+             "wireplumber.service", "pipewire-pulse.service", "pipewire.service"]
+    for action in ("stop", "start"):
+        try:
+            subprocess.run(["systemctl", "--user", action, *units], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        except (FileNotFoundError, subprocess.SubprocessError):
+            pass
+        if action == "stop":
+            time.sleep(0.3)
 
 def apply_sample_rate(sr):
     try:

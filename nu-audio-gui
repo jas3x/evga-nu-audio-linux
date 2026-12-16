@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import importlib.util
+import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -55,6 +57,9 @@ EQ_FREQS = [
     "31Hz", "63Hz", "125Hz", "250Hz", "500Hz",
     "1kHz", "2kHz", "4kHz", "8kHz", "16kHz",
 ]
+EQ_FREQS_HZ = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+DSP_CONF_MARKER = "# nu-audio-dsp-v4: static graph with GVerb reverb, spatializer, live control updates via pw-cli Props"
+SURROUND_WIDTH = 96.0
 
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -65,21 +70,22 @@ EQ_PRESETS = {
     "Voice Clarity": [-3, -2, 0, 2, 4, 5, 4, 2, 0, -1],
 }
 
+# room size (m), reverb time (s), damping, wet mix
 REVERB_ROOMS = {
     "Off": None,
-    "Studio": (0.8, 0.70, 0.14),
-    "Theater": (1.8, 0.55, 0.22),
-    "Live": (2.6, 0.45, 0.28),
-    "Cave": (4.5, 0.20, 0.42),
-    "Church": (5.8, 0.35, 0.38),
-    "Stadium": (6.5, 0.30, 0.35),
+    "Studio": (12.0, 0.6, 0.55, 0.16),
+    "Theater": (35.0, 1.6, 0.45, 0.22),
+    "Live": (25.0, 1.3, 0.30, 0.26),
+    "Cave": (150.0, 4.5, 0.20, 0.34),
+    "Church": (90.0, 4.0, 0.35, 0.32),
+    "Stadium": (250.0, 6.0, 0.28, 0.28),
 }
 
 COMP_MODES = {
     "Off": (0.0, 1.0, 0.0),
-    "Softer": (-16.0, 2.5, 1.5),
-    "Balanced": (-22.0, 4.0, 3.0),
-    "Louder": (-28.0, 6.5, 5.5),
+    "Softer": (-12.0, 2.0, 4.0),
+    "Balanced": (-15.0, 3.0, 8.0),
+    "Louder": (-18.0, 4.0, 12.0),
 }
 
 DAC_FILTERS = [
@@ -138,11 +144,16 @@ THEMES = {
 def make_qss(c):
     return f"""
     QWidget {{ background-color: {c['bg']}; color: {c['fg']}; font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 13px; }}
+    QLabel {{ background-color: transparent; }}
+    QCheckBox {{ background-color: transparent; color: {c['fg']}; spacing: 8px; }}
+    QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {c['btn_b']}; border-radius: 4px; background-color: {c['btn']}; }}
+    QCheckBox::indicator:hover {{ border-color: #ef4444; }}
+    QCheckBox::indicator:checked {{ background-color: #dc2626; border-color: #ef4444; }}
     QFrame#Card {{ background-color: {c['card']}; border: 1px solid {c['border']}; border-radius: 12px; }}
     QLabel#Title {{ font-size: 18px; font-weight: 700; color: {c['title']}; }}
     QLabel#Subtitle {{ font-size: 11px; color: {c['sub']}; }}
     QLabel#Section {{ font-size: 11px; font-weight: 700; color: {c['sub']}; letter-spacing: 1px; }}
-    QLabel#DbBadge {{ background-color: {c['badge']}; border: 1px solid {c['border']}; border-radius: 6px; padding: 3px 8px; font-family: monospace; font-weight: 600; color: {c['badge_fg']}; }}
+    QLabel#DbBadge {{ background-color: {c['badge']}; border: 1px solid {c['border']}; border-radius: 6px; padding: 0px 8px; font-family: monospace; font-weight: 600; color: {c['badge_fg']}; }}
     QTabWidget::pane {{ border: none; }}
     QTabBar::tab {{ background: {c['btn']}; color: {c['btn_fg']}; border: 1px solid {c['btn_b']}; padding: 8px 12px; border-radius: 8px; margin-right: 5px; font-weight: 600; }}
     QTabBar::tab:selected {{ background: #dc2626; color: #ffffff; border-color: #ef4444; }}
@@ -228,6 +239,17 @@ class NuAudioSuite(QWidget):
         self._hw_timer.setSingleShot(True)
         self._hw_timer.setInterval(200)
         self._hw_timer.timeout.connect(self._push_hw)
+        # Coalesce DSP slider/checkbox changes into one live parameter update.
+        self._dsp_timer = QTimer(self)
+        self._dsp_timer.setSingleShot(True)
+        self._dsp_timer.setInterval(80)
+        self._dsp_timer.timeout.connect(self._apply_pipewire_dsp)
+        self._dsp_pw_id = None
+        self._mic_pw_id = None
+        self._dsp_reload_tried = False
+        self._mic_reload_tried = False
+        self._dsp_warned = False
+        self._mic_warned = False
         self.setWindowTitle("EVGA NU Audio")
         self.setFixedWidth(580)
         self.build_ui()
@@ -245,6 +267,7 @@ class NuAudioSuite(QWidget):
     def sec(self, txt):
         l = QLabel(txt)
         l.setObjectName("Section")
+        l.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         return l
 
     def apply_theme(self, mode):
@@ -381,13 +404,14 @@ class NuAudioSuite(QWidget):
         self.li_sl.valueChanged.connect(self.on_linein)
         self.li_lbl = QLabel("100%")
         self.li_lbl.setObjectName("DbBadge")
-        self.li_lbl.setFixedWidth(68)
+        self.li_lbl.setFixedSize(72, 26)
         self.li_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         r_li.addWidget(self.li_mute)
         r_li.addWidget(self.li_sl)
         r_li.addWidget(self.li_lbl)
         l3.addLayout(r_li)
         lay.addWidget(c3)
+        lay.addStretch()
         return w
 
     def build_dsp_tab(self):
@@ -416,12 +440,16 @@ class NuAudioSuite(QWidget):
             col.setAlignment(Qt.AlignmentFlag.AlignCenter)
             vl = QLabel("0dB")
             vl.setStyleSheet("font-size:10px; font-family:monospace;")
+            vl.setFixedSize(42, 16)
+            vl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             sl = QSlider(Qt.Orientation.Vertical)
             sl.setRange(-12, 12)
             sl.setFixedHeight(75)
             sl.valueChanged.connect(lambda val, i=idx, lb=vl: self.on_eq_band(i, val, lb))
             fl = QLabel(fq)
             fl.setStyleSheet("font-size:10px;")
+            fl.setFixedSize(42, 16)
+            fl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             col.addWidget(vl, 0, Qt.AlignmentFlag.AlignCenter)
             col.addWidget(sl, 0, Qt.AlignmentFlag.AlignCenter)
             col.addWidget(fl, 0, Qt.AlignmentFlag.AlignCenter)
@@ -460,6 +488,7 @@ class NuAudioSuite(QWidget):
         self.stab_cb.stateChanged.connect(self.apply_pipewire_dsp)
         self.rev_cb = QComboBox()
         self.rev_cb.addItems([f"Reverb: {r}" for r in REVERB_ROOMS.keys()])
+        self.rev_cb.setFixedHeight(30)
         self.rev_cb.currentIndexChanged.connect(self.apply_pipewire_dsp)
         r_sr.addWidget(self.surr_cb)
         r_sr.addWidget(self.stab_cb)
@@ -469,13 +498,13 @@ class NuAudioSuite(QWidget):
 
         r_nr = QHBoxLayout()
         self.nr_cb = QCheckBox("Mic Noise Reduction")
-        self.nr_cb.setFixedWidth(160)
+        self.nr_cb.setFixedWidth(150)
         self.nr_cb.stateChanged.connect(self.apply_pipewire_dsp)
         self.nr_sl = QSlider(Qt.Orientation.Horizontal)
         self.nr_sl.setRange(0, 100)
         self.nr_lbl = QLabel("50%")
         self.nr_lbl.setObjectName("DbBadge")
-        self.nr_lbl.setFixedWidth(68)
+        self.nr_lbl.setFixedSize(68, 26)
         self.nr_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.nr_sl.valueChanged.connect(lambda v: (self.nr_lbl.setText(f"{v}%"), self.apply_pipewire_dsp()))
         r_nr.addWidget(self.nr_cb)
@@ -483,20 +512,29 @@ class NuAudioSuite(QWidget):
         r_nr.addWidget(self.nr_lbl)
         l3.addLayout(r_nr)
         lay.addWidget(c3)
+        lay.addStretch()
         return w
+
+    def on_boost_slider(self, cb, lbl, v):
+        lbl.setText(f"+{v} dB")
+        if not cb.isChecked():
+            cb.blockSignals(True)
+            cb.setChecked(True)
+            cb.blockSignals(False)
+        self.apply_pipewire_dsp()
 
     def boost_row(self, lay, title):
         r = QHBoxLayout()
         cb = QCheckBox(title)
-        cb.setFixedWidth(120)
+        cb.setFixedWidth(150)
         cb.stateChanged.connect(self.apply_pipewire_dsp)
         sl = QSlider(Qt.Orientation.Horizontal)
         sl.setRange(0, 12)
         lb = QLabel("+0 dB")
         lb.setObjectName("DbBadge")
-        lb.setFixedWidth(68)
+        lb.setFixedSize(68, 26)
         lb.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sl.valueChanged.connect(lambda v, l=lb: (l.setText(f"+{v} dB"), self.apply_pipewire_dsp()))
+        sl.valueChanged.connect(lambda v, c=cb, l=lb: self.on_boost_slider(c, l, v))
         r.addWidget(cb)
         r.addWidget(sl)
         r.addWidget(lb)
@@ -552,6 +590,7 @@ class NuAudioSuite(QWidget):
             rz.addWidget(b)
         l2.addLayout(rz)
         lay.addWidget(c2)
+        lay.addStretch()
         return w
 
     def build_setup_tab(self):
@@ -591,24 +630,26 @@ class NuAudioSuite(QWidget):
         apply_clk.clicked.connect(self.apply_clock)
         r_sr.addWidget(QLabel("Rate:"))
         r_sr.addWidget(self.rate_cb)
-        r_sr.addWidget(QLabel("Bit depth: 32-bit (S32_LE, fixed by hardware)"))
+        r_sr.addWidget(QLabel("Bit depth: 32-bit S32_LE"))
         r_sr.addStretch()
         r_sr.addWidget(apply_clk)
         l2.addLayout(r_sr)
         lay.addWidget(c2)
+        lay.addStretch()
         return w
 
     def hslider(self, lay, tag, cb):
         r = QHBoxLayout()
         t = QLabel(tag)
         t.setFixedWidth(22)
+        t.setAlignment(Qt.AlignmentFlag.AlignCenter)
         t.setStyleSheet("font-weight:700;")
         sl = QSlider(Qt.Orientation.Horizontal)
         sl.setRange(0, 100)
         sl.valueChanged.connect(cb)
         bg = QLabel("100%")
         bg.setObjectName("DbBadge")
-        bg.setFixedWidth(116)
+        bg.setFixedSize(116, 26)
         bg.setAlignment(Qt.AlignmentFlag.AlignCenter)
         r.addWidget(t)
         r.addWidget(sl)
@@ -637,6 +678,8 @@ class NuAudioSuite(QWidget):
 
         self.hp_mute.setChecked(self.state.get("hp_mute", False))
         self.ln_mute.setChecked(self.state.get("line_mute", False))
+        # Sync L/R link without firing on_link(): the sliders still hold 0
+        # here and on_link() would save that as the headphone volume.
         self.link_cb.blockSignals(True)
         self.link_cb.setChecked(self.state.get("hp_link", True))
         self.link_cb.blockSignals(False)
@@ -819,6 +862,12 @@ class NuAudioSuite(QWidget):
             self.sl_r.blockSignals(False)
         self._hw_timer.start()
 
+    def _ensure_eq_on(self):
+        if not self.eq_toggle.isChecked():
+            self.eq_toggle.blockSignals(True)
+            self.eq_toggle.setChecked(True)
+            self.eq_toggle.blockSignals(False)
+
     def on_preset(self, name):
         vals = EQ_PRESETS.get(name, [0] * 10)
         self.state["eq_preset"] = name
@@ -828,6 +877,8 @@ class NuAudioSuite(QWidget):
             self.eq_sliders[i].setValue(v)
             self.eq_sliders[i].blockSignals(False)
             self.eq_lbls[i].setText(f"{v:+d}dB")
+        if name != "Flat":
+            self._ensure_eq_on()
         self.apply_pipewire_dsp()
 
     def on_eq_band(self, idx, val, lbl):
@@ -837,9 +888,10 @@ class NuAudioSuite(QWidget):
             bands.append(0)
         bands[idx] = val
         self.state["eq_bands"] = bands
+        self._ensure_eq_on()
         self.apply_pipewire_dsp()
 
-    def _build_dsp_config(self):
+    def _dsp_values(self):
         eq_on = self.eq_toggle.isChecked()
         comp_m = self.state.get("comp_mode", "Off")
         rev_m = list(REVERB_ROOMS.keys())[self.rev_cb.currentIndex()]
@@ -848,107 +900,107 @@ class NuAudioSuite(QWidget):
         b_on, v_on, t_on = self.bass_cb.isChecked(), self.voice_cb.isChecked(), self.treb_cb.isChecked()
         b_g, v_g, t_g = self.bass_sl.value(), self.voice_sl.value(), self.treb_sl.value()
 
-        b = list(self.state.get("eq_bands", [0] * 10))
-        while len(b) < 10:
-            b.append(0)
-        mbeq = (
-            [b[0], b[0], b[1], b[2], b[3], b[3], b[4], b[5], b[5], b[6], b[7], b[7], b[8], b[9], b[9]]
-            if eq_on
-            else [0.0] * 15
-        )
+        gains = list(self.state.get("eq_bands", [0] * 10)) if eq_on else [0] * 10
+        while len(gains) < 10:
+            gains.append(0)
+        gains = [float(x) for x in gains[:10]]
         if b_on:
             for i in (0, 1, 2, 3):
-                mbeq[i] += b_g
+                gains[i] += b_g
         if v_on:
-            for i in (7, 8, 9, 10):
-                mbeq[i] += v_g
+            for i in (5, 6):
+                gains[i] += v_g
         if t_on:
-            for i in (11, 12, 13, 14):
-                mbeq[i] += t_g
+            for i in (7, 8, 9):
+                gains[i] += t_g
         if surr_on:
-            mbeq[0] += 2.0
-            mbeq[12] += 3.0
-            mbeq[13] += 3.5
-        mbeq = [max(-24.0, min(24.0, float(x))) for x in mbeq]
-        ctrl = "\n".join(
-            f'                            "{k}" = {v}'
-            for k, v in zip(
-                [
-                    "50Hz gain (low shelving)",
-                    "100Hz gain",
-                    "156Hz gain",
-                    "220Hz gain",
-                    "311Hz gain",
-                    "440Hz gain",
-                    "622Hz gain",
-                    "880Hz gain",
-                    "1250Hz gain",
-                    "1750Hz gain",
-                    "2500Hz gain",
-                    "3500Hz gain",
-                    "5000Hz gain",
-                    "10000Hz gain",
-                    "20000Hz gain",
-                ],
-                mbeq,
-            )
-        )
+            gains[1] += 2.0
+            gains[7] += 3.0
+            gains[8] += 3.5
+        gains = [max(-24.0, min(24.0, g)) for g in gains]
+
         thr, rat, mkp = COMP_MODES.get(comp_m, (0.0, 1.0, 0.0))
         if stab_on:
             if comp_m == "Off":
-                thr, rat, mkp = (-20.0, 3.5, 2.5)
+                thr, rat, mkp = (-16.0, 3.0, 7.0)
             else:
-                thr, rat, mkp = (thr - 4.0, rat + 1.5, min(mkp + 1.5, 6.0))
+                thr, rat, mkp = (thr - 2.0, rat + 1.0, min(mkp + 2.0, 16.0))
 
-        r_time, r_damp, r_wet = REVERB_ROOMS.get(rev_m) or (0.5, 0.5, 0.0)
+        r_size, r_time, r_damp, r_wet = REVERB_ROOMS.get(rev_m) or (12.0, 0.5, 0.5, 0.0)
         if surr_on and rev_m == "Off":
-            r_time, r_damp, r_wet = (0.45, 0.75, 0.12)
+            r_size, r_time, r_damp, r_wet = (22.0, 0.5, 0.70, 0.15)
+        return {
+            "gains": gains, "thr": thr, "rat": rat, "mkp": mkp,
+            "r_size": r_size, "r_time": r_time, "r_damp": r_damp, "r_wet": r_wet,
+            "spatial_width": SURROUND_WIDTH if surr_on else 0.0,
+        }
 
-        def eq_node(name):
-            return (
-                f"        {{ type = ladspa name = {name} plugin = mbeq_1197 label = mbeq control = {{\n"
-                f"{ctrl}\n"
-                "        } }"
-            )
+    def _dsp_live_pairs(self, vals):
+        pairs = []
+        for i in range(10):
+            pairs.append((f"eqL{i}:Gain", vals["gains"][i]))
+            pairs.append((f"eqR{i}:Gain", vals["gains"][i]))
+        pairs += [
+            ("comp:Threshold level (dB)", vals["thr"]),
+            ("comp:Ratio (1:n)", vals["rat"]),
+            ("comp:Makeup gain (dB)", vals["mkp"]),
+            ("spatial:Width", vals["spatial_width"]),
+            ("rev:Roomsize (m)", vals["r_size"]),
+            ("rev:Reverb time (s)", vals["r_time"]),
+            ("rev:Damping", vals["r_damp"]),
+            ("mixL:Gain 2", vals["r_wet"]),
+            ("mixR:Gain 2", vals["r_wet"]),
+        ]
+        return pairs
 
-        eq_nodes = [eq_node("eqL"), eq_node("eqR")]
-        comp_node = (
+    def _build_dsp_config(self, vals=None):
+        vals = vals or self._dsp_values()
+        nodes = []
+        links = []
+        # Two channels of 10 builtin peaking biquads. These replace mbeq_1197,
+        # whose flat response has a +2.78 dB gain error and an uninitialized
+        # coefficient read that can inject NaN into the audio stream.
+        for ch, comp_in in (("L", "Left input"), ("R", "Right input")):
+            for i, fq in enumerate(EQ_FREQS_HZ):
+                name = f"eq{ch}{i}"
+                nodes.append(
+                    f'        {{ type = builtin name = {name} plugin = builtin label = bq_peaking '
+                    f'control = {{ "Freq" = {float(fq)} "Q" = 1.0 "Gain" = {vals["gains"][i]:.4f} }} }}'
+                )
+                if i:
+                    links.append(f'        {{ output = "eq{ch}{i - 1}:Out" input = "{name}:In" }}')
+            links.append(f'        {{ output = "eq{ch}9:Out" input = "comp:{comp_in}" }}')
+        nodes += [
             "        { type = ladspa name = comp plugin = sc4_1882 label = sc4 control = { "
             '"RMS/peak" = 0.0 "Attack time (ms)" = 15.0 "Release time (ms)" = 400.0 '
-            f'"Threshold level (dB)" = {thr} "Ratio (1:n)" = {rat} '
-            f'"Knee radius (dB)" = 6.0 "Makeup gain (dB)" = {mkp}'
-            " } }"
-        )
-
-        base_links = [
-            '        { output = "eqL:Output" input = "comp:Left input" }',
-            '        { output = "eqR:Output" input = "comp:Right input" }',
+            f'"Threshold level (dB)" = {vals["thr"]} "Ratio (1:n)" = {vals["rat"]} '
+            f'"Knee radius (dB)" = 6.0 "Makeup gain (dB)" = {vals["mkp"]}'
+            " } }",
+            f'        {{ type = ladspa name = spatial plugin = matrix_spatialiser_1422 label = matrixSpatialiser control = {{ "Width" = {vals["spatial_width"]:.1f} }} }}',
+            '        { type = builtin name = send plugin = builtin label = mixer control = { "Gain 1" = 0.5 "Gain 2" = 0.5 } }',
+            f'        {{ type = ladspa name = rev plugin = gverb_1216 label = gverb control = {{ "Roomsize (m)" = {vals["r_size"]} "Reverb time (s)" = {vals["r_time"]} "Damping" = {vals["r_damp"]} "Input bandwidth" = 0.75 "Dry signal level (dB)" = -70.0 "Early reflection level (dB)" = -6.0 "Tail level (dB)" = 0.0 }} }}',
+            f'        {{ type = builtin name = mixL plugin = builtin label = mixer control = {{ "Gain 1" = 1.0 "Gain 2" = {vals["r_wet"]:.4f} }} }}',
+            f'        {{ type = builtin name = mixR plugin = builtin label = mixer control = {{ "Gain 1" = 1.0 "Gain 2" = {vals["r_wet"]:.4f} }} }}',
+            '        { type = ladspa name = lim plugin = fast_lookahead_limiter_1913 label = fastLookaheadLimiter control = { "Input gain (dB)" = 0.0 "Limit (dB)" = -1.0 "Release time (s)" = 0.1 } }',
         ]
-        if r_wet > 0:
-            nodes = "\n".join(eq_nodes + [
-                comp_node,
-                '        { type = builtin name = send plugin = mixer label = mixer control = { "Gain 1" = 0.5 "Gain 2" = 0.5 } }',
-                f'        {{ type = ladspa name = rev plugin = plate_1423 label = plate control = {{ "Reverb time" = {r_time} "Damping" = {r_damp} "Dry/wet mix" = 1.0 }} }}',
-                f'        {{ type = builtin name = mixL plugin = mixer label = mixer control = {{ "Gain 1" = 1.0 "Gain 2" = {r_wet} }} }}',
-                f'        {{ type = builtin name = mixR plugin = mixer label = mixer control = {{ "Gain 1" = 1.0 "Gain 2" = {r_wet} }} }}',
-            ])
-            links = "\n".join(base_links + [
-                '        { output = "comp:Left output" input = "send:In 1" }',
-                '        { output = "comp:Right output" input = "send:In 2" }',
-                '        { output = "send:Out" input = "rev:Input" }',
-                '        { output = "comp:Left output" input = "mixL:In 1" }',
-                '        { output = "rev:Left output" input = "mixL:In 2" }',
-                '        { output = "comp:Right output" input = "mixR:In 1" }',
-                '        { output = "rev:Right output" input = "mixR:In 2" }',
-            ])
-            outputs = '[ "mixL:Out" "mixR:Out" ]'
-        else:
-            nodes = "\n".join(eq_nodes + [comp_node])
-            links = "\n".join(base_links)
-            outputs = '[ "comp:Left output" "comp:Right output" ]'
-
+        links += [
+            '        { output = "comp:Left output" input = "spatial:Input L" }',
+            '        { output = "comp:Right output" input = "spatial:Input R" }',
+            '        { output = "spatial:Output L" input = "send:In 1" }',
+            '        { output = "spatial:Output R" input = "send:In 2" }',
+            '        { output = "send:Out" input = "rev:Input" }',
+            '        { output = "spatial:Output L" input = "mixL:In 1" }',
+            '        { output = "rev:Left output" input = "mixL:In 2" }',
+            '        { output = "spatial:Output R" input = "mixR:In 1" }',
+            '        { output = "rev:Right output" input = "mixR:In 2" }',
+            '        { output = "mixL:Out" input = "lim:Input 1" }',
+            '        { output = "mixR:Out" input = "lim:Input 2" }',
+        ]
+        nodes_text = "\n".join(nodes)
+        links_text = "\n".join(links)
         raw_sink = nu_ctl.find_evga_sink() or RAW_SINK_FALLBACK
-        return f"""context.modules = [
+        return f"""{DSP_CONF_MARKER}
+context.modules = [
 {{ name = libpipewire-module-filter-chain
   flags = [ nofail ]
   args = {{
@@ -956,13 +1008,13 @@ class NuAudioSuite(QWidget):
     media.name       = "EVGA NU Audio DSP"
     filter.graph = {{
       nodes = [
-{nodes}
+{nodes_text}
       ]
       links = [
-{links}
+{links_text}
       ]
-      inputs = [ "eqL:Input" "eqR:Input" ]
-      outputs = {outputs}
+      inputs = [ "eqL0:In" "eqR0:In" ]
+      outputs = [ "lim:Output 1" "lim:Output 2" ]
     }}
     capture.props = {{ node.name = "nuaudio_dsp" media.class = Audio/Sink audio.channels = 2 audio.position = [ FL FR ] }}
     playback.props = {{ node.name = "nuaudio_dsp_out" node.passive = true target.object = "{raw_sink}" }}
@@ -1017,7 +1069,108 @@ class NuAudioSuite(QWidget):
 }}
 ]"""
 
-    def apply_pipewire_dsp(self):
+    def apply_pipewire_dsp(self, *_args):
+        # Debounce slider drags and rapid checkbox clicks into one update.
+        if not self._dsp_timer.isActive():
+            self._dsp_timer.start()
+
+    @staticmethod
+    def _run(cmd, timeout=5):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    def _get_node_id(self, kind, name):
+        if not name:
+            return None
+        r = self._run(["pactl", "list", "short", kind])
+        if not r or r.returncode != 0:
+            return None
+        for ln in r.stdout.splitlines():
+            parts = ln.split()
+            if len(parts) >= 2 and parts[1] == name:
+                try:
+                    return int(parts[0])
+                except ValueError:
+                    return None
+        return None
+
+    def _find_control_node_id(self, marker):
+        r = self._run(["pw-dump"], timeout=4)
+        if not r or r.returncode != 0:
+            return None
+        try:
+            data = json.loads(r.stdout)
+        except (ValueError, TypeError):
+            return None
+        for obj in data:
+            if obj.get("type") != "PipeWire:Interface:Node":
+                continue
+            for pv in obj.get("info", {}).get("params", {}).get("Props", []):
+                arr = pv.get("params", [])
+                if isinstance(arr, list) and marker in arr:
+                    return obj.get("id")
+        return None
+
+    def _push_live(self, nid, marker, pairs):
+        """Send control values to the running filter-chain node.
+        Returns the PipeWire node id that accepted them, or None on failure.
+        """
+        pod = '{ "params": [ ' + ", ".join(
+            json.dumps(k) + ", " + repr(float(v)) for k, v in pairs
+        ) + " ] }"
+
+        def send(node):
+            r = self._run(["pw-cli", "s", str(node), "Props", pod])
+            return bool(r and r.returncode == 0)
+
+        if nid is not None and send(nid):
+            return nid
+        # The PulseAudio index (pactl) is not the PipeWire global node id, so
+        # resolve the control node from its unique filter-chain property key.
+        other = self._find_control_node_id(marker)
+        if other is not None and other != nid and send(other):
+            return other
+        return None
+
+    def _move_streams(self, kind, from_ids, to_name):
+        if not from_ids or not to_name:
+            return
+        r = self._run(["pactl", "list", kind])
+        if not r or r.returncode != 0:
+            return
+        head = "Sink Input #" if kind == "sink-inputs" else "Source Output #"
+        verb = "move-sink-input" if kind == "sink-inputs" else "move-source-output"
+        for blk in r.stdout.split(head)[1:]:
+            try:
+                idx = int(blk.split("\n", 1)[0].strip())
+            except ValueError:
+                continue
+            m_owner = re.search(r"^\s*(?:Sink|Source):\s*(\d+)", blk, re.M)
+            m_node = re.search(r'node\.name = "([^"]*)"', blk)
+            node_name = m_node.group(1) if m_node else ""
+            # Never move the filter-chain's own loopback streams.
+            if node_name in ("nuaudio_dsp_out", "capture.nuaudio_mic_nr"):
+                continue
+            if m_owner and int(m_owner.group(1)) in from_ids:
+                self._run(["pactl", verb, str(idx), to_name], timeout=3)
+
+    @staticmethod
+    def _mic_live_pairs(level):
+        level = max(0, min(100, int(level)))
+        open_db = -60.0 + (level / 100.0) * 40.0
+        close_db = open_db - 3.0
+        open_thr = 10 ** (open_db / 20.0)
+        close_thr = 10 ** (close_db / 20.0)
+        pairs = []
+        for i in range(4):
+            pairs.append((f"gate{i}:Open Threshold", open_thr))
+            pairs.append((f"gate{i}:Close Threshold", close_thr))
+        return pairs
+
+    def _apply_pipewire_dsp(self):
+        self._dsp_timer.stop()
         eq_on = self.eq_toggle.isChecked()
         comp_m = self.state.get("comp_mode", "Off")
         rev_m = list(REVERB_ROOMS.keys())[self.rev_cb.currentIndex()]
@@ -1048,56 +1201,138 @@ class NuAudioSuite(QWidget):
         raw_sink = nu_ctl.find_evga_sink() or RAW_SINK_FALLBACK
         raw_source = nu_ctl.find_evga_source()
 
-        out_on = any([eq_on, comp_m != "Off", rev_m != "Off", surr_on, stab_on, b_on, v_on, t_on])
-        changed = False
-        if out_on:
-            changed |= nu_ctl.write_if_changed(DSP_CONF_PATH, self._build_dsp_config())
-        else:
-            changed |= nu_ctl.remove_if_exists(DSP_CONF_PATH)
+        vals = self._dsp_values()
+        old_dsp = None
+        if os.path.exists(DSP_CONF_PATH):
+            try:
+                with open(DSP_CONF_PATH, "r", encoding="utf-8") as f:
+                    old_dsp = f.read()
+            except OSError:
+                old_dsp = None
+        # Keep the graph file static once installed. Value changes go live
+        # below; only a missing/old graph or a different target sink needs a
+        # rewrite and one PipeWire reload.
+        m_target = re.search(r'target\.object\s*=\s*"([^"]+)"', old_dsp or "")
+        old_target = m_target.group(1) if m_target else None
+        rewrite_dsp = (
+            old_dsp is None
+            or DSP_CONF_MARKER not in old_dsp
+            or old_target != raw_sink
+        )
+        if rewrite_dsp:
+            nu_ctl.write_if_changed(DSP_CONF_PATH, self._build_dsp_config(vals))
+            self._dsp_reload_tried = False
+            self._dsp_warned = False
+            self._dsp_pw_id = None
+            self._mic_pw_id = None
 
-        if nr_on:
-            changed |= nu_ctl.write_if_changed(
-                MIC_NR_CONF_PATH,
-                self._build_mic_nr_config(nr_lvl, raw_source or RAW_SOURCE_FALLBACK),
-            )
-        else:
-            changed |= nu_ctl.remove_if_exists(MIC_NR_CONF_PATH)
+        # Keep the mic filter graph installed at all times so toggling noise
+        # reduction is a source switch, not a PipeWire restart. Only create or
+        # retarget the file; level changes go live through gate controls.
+        src = raw_source or RAW_SOURCE_FALLBACK
+        old_mic = None
+        if os.path.exists(MIC_NR_CONF_PATH):
+            try:
+                with open(MIC_NR_CONF_PATH, "r", encoding="utf-8") as f:
+                    old_mic = f.read()
+            except OSError:
+                old_mic = None
+        m_src = re.search(r'target\.object\s*=\s*"([^"]+)"', old_mic or "")
+        old_src = m_src.group(1) if m_src else None
+        rewrite_mic = old_mic is None or old_src != src
+        if rewrite_mic:
+            rewrite_mic = nu_ctl.write_if_changed(MIC_NR_CONF_PATH, self._build_mic_nr_config(nr_lvl, src))
+            self._mic_warned = False
+            self._mic_pw_id = None
+            self._mic_reload_tried = False
 
-        if changed:
+        dsp_id = self._get_node_id("sinks", "nuaudio_dsp")
+        mic_id = self._get_node_id("sources", "nuaudio_mic_nr")
+        need_restart = rewrite_dsp or rewrite_mic
+        if dsp_id is None and not self._dsp_reload_tried:
+            need_restart = True
+            self._dsp_reload_tried = True
+        if mic_id is None and not self._mic_reload_tried:
+            need_restart = True
+            self._mic_reload_tried = True
+        if need_restart:
             nu_ctl.restart_pipewire()
-            if out_on:
-                nu_ctl.wait_for_node("sinks", "nuaudio_dsp")
-            if nr_on:
-                nu_ctl.wait_for_node("sources", "nuaudio_mic_nr")
+            nu_ctl.wait_for_node("sinks", "nuaudio_dsp")
+            nu_ctl.wait_for_node("sources", "nuaudio_mic_nr")
+            self._dsp_reload_tried = True
+            self._mic_reload_tried = True
+            dsp_id = self._get_node_id("sinks", "nuaudio_dsp")
+            mic_id = self._get_node_id("sources", "nuaudio_mic_nr")
+            self._dsp_pw_id = None
+            self._mic_pw_id = None
 
+        if dsp_id is not None:
+            used = self._push_live(self._dsp_pw_id, "eqL0:Gain", self._dsp_live_pairs(vals))
+            if used is not None:
+                self._dsp_pw_id = used
+            elif not self._dsp_warned:
+                self._dsp_warned = True
+                print("nu-audio-gui: DSP filter-chain sink is unavailable; audio stays on the hardware sink.", file=sys.stderr)
+        elif not self._dsp_warned:
+            self._dsp_warned = True
+            print("nu-audio-gui: DSP filter-chain sink is unavailable; audio stays on the hardware sink.", file=sys.stderr)
+        if mic_id is not None:
+            if nr_on or self._mic_pw_id is None:
+                used = self._push_live(self._mic_pw_id, "gate0:Open Threshold", self._mic_live_pairs(nr_lvl))
+                if used is not None:
+                    self._mic_pw_id = used
+                elif not self._mic_warned:
+                    self._mic_warned = True
+                    print("nu-audio-gui: Mic noise-reduction source is unavailable.", file=sys.stderr)
+        elif not self._mic_warned:
+            self._mic_warned = True
+            print("nu-audio-gui: Mic noise-reduction source is unavailable.", file=sys.stderr)
+
+        # Always keep playback on the DSP sink. A flat DSP chain is a
+        # transparent passthrough, so effect toggles never move app streams.
         cur_sink = nu_ctl.get_default("sink")
-        if out_on:
+        raw_sink_id = self._get_node_id("sinks", raw_sink)
+        dsp_sink_id = self._get_node_id("sinks", "nuaudio_dsp")
+        if dsp_id is not None:
             if cur_sink != "nuaudio_dsp":
                 if cur_sink:
                     self.state["prev_default_sink"] = cur_sink
                     nu_ctl.save_state(self.state)
-                subprocess.run(["pactl", "set-default-sink", "nuaudio_dsp"], check=False,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif cur_sink == "nuaudio_dsp":
-            prev = self.state.get("prev_default_sink")
-            target = prev if prev and nu_ctl.node_exists("sinks", prev) else raw_sink
-            subprocess.run(["pactl", "set-default-sink", target], check=False,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self._run(["pactl", "set-default-sink", "nuaudio_dsp"])
+            if raw_sink_id is not None:
+                self._move_streams("sink-inputs", {raw_sink_id}, "nuaudio_dsp")
+        else:
+            if cur_sink and cur_sink != "nuaudio_dsp" and nu_ctl.node_exists("sinks", cur_sink):
+                target = cur_sink
+            else:
+                prev = self.state.get("prev_default_sink")
+                target = prev if prev and prev != "nuaudio_dsp" and nu_ctl.node_exists("sinks", prev) else raw_sink
+            if cur_sink == "nuaudio_dsp":
+                self._run(["pactl", "set-default-sink", target])
+            if dsp_sink_id is not None:
+                self._move_streams("sink-inputs", {dsp_sink_id}, target)
 
         cur_src = nu_ctl.get_default("source")
-        if nr_on:
+        raw_src_id = self._get_node_id("sources", raw_source)
+        mic_src_id = self._get_node_id("sources", "nuaudio_mic_nr")
+        if nr_on and mic_id is not None:
             if cur_src != "nuaudio_mic_nr":
                 if cur_src:
                     self.state["prev_default_source"] = cur_src
                     nu_ctl.save_state(self.state)
-                subprocess.run(["pactl", "set-default-source", "nuaudio_mic_nr"], check=False,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif cur_src == "nuaudio_mic_nr":
-            prev = self.state.get("prev_default_source")
-            target = prev if prev and nu_ctl.node_exists("sources", prev) else raw_source
-            if target:
-                subprocess.run(["pactl", "set-default-source", target], check=False,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self._run(["pactl", "set-default-source", "nuaudio_mic_nr"])
+            if raw_src_id is not None:
+                self._move_streams("source-outputs", {raw_src_id}, "nuaudio_mic_nr")
+        elif not nr_on:
+            if cur_src and cur_src != "nuaudio_mic_nr" and nu_ctl.node_exists("sources", cur_src):
+                target_src = cur_src
+            else:
+                prev = self.state.get("prev_default_source")
+                target_src = prev if prev and prev != "nuaudio_mic_nr" and nu_ctl.node_exists("sources", prev) else raw_source
+            if cur_src == "nuaudio_mic_nr" and target_src:
+                self._run(["pactl", "set-default-source", target_src])
+            if mic_src_id is not None and target_src:
+                self._move_streams("source-outputs", {mic_src_id}, target_src)
 
     def save_boot(self):
         rule = build_boot_rule(self.state)
@@ -1117,5 +1352,6 @@ class NuAudioSuite(QWidget):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     w = NuAudioSuite(app)
+    w._apply_pipewire_dsp()
     w.show()
     sys.exit(app.exec())
