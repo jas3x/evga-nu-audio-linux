@@ -1,2 +1,8 @@
-SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0664", GROUP="audio", TAG+="uaccess"
+# EVGA NU Audio (3842:3100) hardware control access.
+#
+# TAG+="uaccess" only takes effect when it is set before 71-seat.rules runs,
+# so a 99-* rule cannot rely on it: by the time this file is parsed the
+# 73-seat-late.rules builtin list has already been built. Run the uaccess
+# builtin explicitly to attach the ACL for the active seat user.
+SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0660", GROUP="audio", TAG+="uaccess", RUN{builtin}+="uaccess"
 ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", RUN+="/usr/bin/nu-audio-ctl --output back --hp-vol 100"

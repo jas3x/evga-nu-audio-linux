@@ -5,7 +5,15 @@ VID, PID = 0x3842, 0x3100
 OUT_MODES = {"auto": 0x80, "rca": 0x80, "lineout": 0x80, "back": 0xC0, "headphone": 0xC0, "front": 0xC1}
 MIC_MODES = {"auto": 0x80, "back": 0xC0, "front": 0xC1}
 MIC_BOOST = {0: 0x00, 10: 0x08, 20: 0x10, 30: 0x18}
-LED_MODES = {"off": 0, "static": 1, "breathing": 2, "rainbow": 3, "cycle": 4, "reactive": 9}
+# Wire values taken from Library.dll AudioLedModel.SelectLed_Mode (EVGA NU Audio 0.2.1.14).
+LED_MODES = {
+    "off": 0, "static": 1, "pulse": 2, "breathing": 3, "rainbow": 4,
+    "wave": 6, "mist": 7, "sonic": 8, "lightning": 9, "firework": 11,
+    "frequency": 12,
+}
+# State files written by <= 0.2.x of this tool used effect names that did not
+# match the hardware values (2/3/4 were labelled breathing/rainbow/cycle).
+LEGACY_LED_MODES = {"cycle": "rainbow", "reactive": "lightning"}
 SAMPLE_RATES = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000]
 STATE_PATH = os.path.expanduser("~/.config/nu-audio-ctl/state.json")
 
@@ -29,6 +37,9 @@ def load_state():
             st.update(json.load(open(STATE_PATH)))
     except Exception:
         pass
+    st["led_mode"] = LEGACY_LED_MODES.get(st.get("led_mode"), st.get("led_mode", "static"))
+    if st["led_mode"] not in LED_MODES:
+        st["led_mode"] = "static"
     return st
 
 def save_state(st):
@@ -185,9 +196,12 @@ def build_audio_pkt(st):
     buf[0:3] = b"\xEA\x01\x11"
     buf[0x0C] = buf[0x0E] = 0x80
     buf[0x0D] = buf[0x0F] = MIC_BOOST.get(int(st.get("mic_boost", 0)), 0x00)
+    # Windows SoundDeviceVM: 0x14/0x16 are the L/R DS1882 mute bits and
+    # 0x15/0x17 are the L/R attenuation values.
     buf[0x14] = 0xC0 if st.get("hp_mute") else 0x80
     buf[0x15] = vol_to_atten(st.get("hp_vol_l", 100))
-    buf[0x16] = vol_to_atten(st.get("hp_vol_r", 100))
+    buf[0x16] = 0xC0 if st.get("hp_mute") else 0x80
+    buf[0x17] = vol_to_atten(st.get("hp_vol_r", 100))
     buf[0x18] = MIC_MODES.get(st.get("mic", "auto"), 0x80)
     buf[0x19] = 0x81 if st.get("line_mute") else 0x80
     buf[0x1A] = OUT_MODES.get(st.get("output", "back"), 0xC0)

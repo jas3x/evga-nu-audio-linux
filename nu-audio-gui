@@ -7,7 +7,7 @@ import subprocess
 import sys
 from importlib.machinery import SourceFileLoader
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import (
     QApplication,
@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QColorDialog,
     QComboBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -207,7 +208,10 @@ def build_boot_rule(st):
         f"--led-a {led_a} --led-b {led_b} --led-c {led_c}"
     )
     return (
-        'SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0664", GROUP="audio", TAG+="uaccess"\n'
+        # RUN{builtin}+="uaccess" is required because a 99-* rule is parsed
+        # after 73-seat-late.rules, so TAG+="uaccess" alone would never apply
+        # the ACL (that was the "USB permission error on interface 1" bug).
+        'SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0660", GROUP="audio", TAG+="uaccess", RUN{builtin}+="uaccess"\n'
         f'ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", RUN+="{cmd}"\n'
     )
 
@@ -217,6 +221,13 @@ class NuAudioSuite(QWidget):
         super().__init__()
         self.app = app
         self.state = nu_ctl.load_state()
+        self._perm_warned = False
+        # Coalesce rapid slider moves into one USB transfer instead of sending
+        # a SET_REPORT + state write for every pixel.
+        self._hw_timer = QTimer(self)
+        self._hw_timer.setSingleShot(True)
+        self._hw_timer.setInterval(60)
+        self._hw_timer.timeout.connect(self._push_hw)
         self.setWindowTitle("EVGA NU Audio")
         self.setFixedWidth(580)
         self.build_ui()
@@ -296,7 +307,7 @@ class NuAudioSuite(QWidget):
         r_out = QHBoxLayout()
         self.out_group = QButtonGroup(self)
         self.out_btns = {}
-        for k, txt in [("back", '1/4" Headphone'), ("rca", "RCA Line-Out"), ("front", "Front Panel")]:
+        for k, txt in [("back", '1/4" Headphone'), ("rca", "Auto / RCA"), ("front", "Front Panel")]:
             b = QPushButton(txt)
             b.setObjectName("SegBtn")
             b.setCheckable(True)
@@ -500,25 +511,32 @@ class NuAudioSuite(QWidget):
 
         c1, l1 = self.card()
         l1.addWidget(self.sec("RGB LIGHTING EFFECT MODE"))
-        rm = QHBoxLayout()
+        # Effects and wire values match the Windows AudioLedModel (11 modes).
+        rg = QGridLayout()
+        rg.setSpacing(6)
         self.led_group = QButtonGroup(self)
         self.led_btns = {}
-        for k, txt in [
+        for i, (k, txt) in enumerate([
             ("off", "Off"),
             ("static", "Static"),
+            ("pulse", "Pulse"),
             ("breathing", "Breathe"),
             ("rainbow", "Rainbow"),
-            ("cycle", "Cycle"),
-            ("reactive", "Music"),
-        ]:
+            ("wave", "Wave"),
+            ("mist", "Mist"),
+            ("sonic", "Sonic"),
+            ("lightning", "Lightning"),
+            ("firework", "Fireworks"),
+            ("frequency", "Frequency"),
+        ]):
             b = QPushButton(txt)
             b.setObjectName("SegBtn")
             b.setCheckable(True)
             b.clicked.connect(lambda _, m=k: self.set_led("led_mode", m))
             self.led_group.addButton(b)
             self.led_btns[k] = b
-            rm.addWidget(b)
-        l1.addLayout(rm)
+            rg.addWidget(b, i // 4, i % 4)
+        l1.addLayout(rg)
         self.bri_sl, self.bri_lbl = self.hslider(l1, "Bri", self.on_bri)
         lay.addWidget(c1)
 
@@ -603,7 +621,9 @@ class NuAudioSuite(QWidget):
         return f"-{a} dB ({v}%)" if a > 0 else f"0 dB ({v}%)"
 
     def sync_ui(self):
-        self.out_btns.get(self.state.get("output", "back"), self.out_btns["back"]).setChecked(True)
+        out = self.state.get("output", "back")
+        out = {"auto": "rca", "lineout": "rca", "headphone": "back"}.get(out, out)
+        self.out_btns.get(out, self.out_btns["back"]).setChecked(True)
         self.mic_btns.get(self.state.get("mic", "auto"), self.mic_btns["auto"]).setChecked(True)
         self.boost_btns.get(self.state.get("mic_boost", 0), self.boost_btns[0]).setChecked(True)
         self.led_btns.get(self.state.get("led_mode", "static"), self.led_btns["static"]).setChecked(True)
@@ -702,12 +722,27 @@ class NuAudioSuite(QWidget):
         sr = self.state.get("sample_rate", 48000)
         self.rate_cb.setCurrentIndex(SAMPLE_RATES.index(sr) if sr in SAMPLE_RATES else 1)
 
-    def set_hw(self, k, v):
-        self.state[k] = v
+    def _push_hw(self):
         try:
             nu_ctl.apply_all(self.state, send_led=False)
+            self._perm_warned = False
+        except PermissionError as e:
+            if not self._perm_warned:
+                self._perm_warned = True
+                QMessageBox.warning(
+                    self,
+                    "USB Permission Required",
+                    f"{e}\n\n"
+                    "Install the udev rule and run:\n"
+                    "  sudo udevadm control --reload-rules && sudo udevadm trigger\n"
+                    "or add your user to the 'audio' group and log back in.",
+                )
         except Exception as e:
             QMessageBox.warning(self, "Hardware Error", str(e))
+
+    def set_hw(self, k, v):
+        self.state[k] = v
+        self._push_hw()
 
     def set_led(self, k, v):
         self.state[k] = v
@@ -757,7 +792,14 @@ class NuAudioSuite(QWidget):
     def on_link(self):
         self.state["hp_link"] = self.link_cb.isChecked()
         if self.state["hp_link"]:
-            self.sl_r.setValue(self.sl_l.value())
+            val = self.sl_l.value()
+            self.state["hp_vol_l"] = val
+            self.state["hp_vol_r"] = val
+            self.sl_r.blockSignals(True)
+            self.sl_r.setValue(val)
+            self.sl_r.blockSignals(False)
+            self.db_r.setText(self.fmt_db(val))
+            self._hw_timer.start()
         nu_ctl.save_state(self.state)
 
     def on_slide(self, ch, val):
@@ -773,7 +815,7 @@ class NuAudioSuite(QWidget):
             self.sl_r.blockSignals(True)
             self.sl_r.setValue(val)
             self.sl_r.blockSignals(False)
-        self.set_hw("hp_vol_l", self.state["hp_vol_l"])
+        self._hw_timer.start()
 
     def on_preset(self, name):
         vals = EQ_PRESETS.get(name, [0] * 10)

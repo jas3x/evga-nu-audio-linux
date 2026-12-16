@@ -9,11 +9,11 @@ Internally, the EVGA NU Audio uses an XMOS USB Audio Class 2.0 bridge (`3842:310
 - **Mic Preamp, AKM Digital Filters & RGB LEDs:** Mic boost (`0` to `+30 dB`), AK4493/AK5572 PCM roll-off filters, and 3-zone RGB lighting are also driven over USB HID.
 
 ## Features
-- **Hardware & Mixer (`nu-audio-ctl` + GUI):** Output relay (`back`, `rca`, `front`), independent headphone and RCA line-out mutes, independent L/R DS1882 attenuation (`-63 dB` to `0 dB`) with stereo link, mic routing (`auto`, `back`, `front`), mic boost (`+0/+10/+20/+30 dB`), and DAC/ADC PCM roll-off filters.
+- **Hardware & Mixer (`nu-audio-ctl` + GUI):** Output relay (`auto`/`rca`, `back`, `front` — the Windows app calls these Auto, Back and Front), independent headphone and RCA line-out mutes, independent L/R DS1882 attenuation (`-63 dB` to `0 dB`) with stereo link, mic routing (`auto`, `back`, `front`), mic boost (`+0/+10/+20/+30 dB`), and DAC/ADC PCM roll-off filters.
 - **Line-In Mixer (CLI + GUI):** Line-in source volume and mute through PipeWire/PulseAudio (`pactl`). This is a software source control, not a HID register.
 - **Equalizer & Effects (GUI, PipeWire DSP):** 10-band EQ (`31 Hz`–`16 kHz`) with 6 presets, Bass/Voice/Treble boost, Smart Loudness (`Softer`, `Balanced`, `Louder`), Volume Stabilizer, EQ-based Virtual Surround, and 6 reverb rooms (`Studio`–`Stadium`). The stereo DSP graph uses `mbeq_1197` (one instance per channel), `sc4_1882`, and `plate_1423` from `swh-plugins`, and keeps left/right dry audio while mixing in stereo reverb.
 - **Mic Noise Reduction (GUI, PipeWire DSP):** Creates a 4-channel virtual source (`nuaudio_mic_nr`) backed by a PipeWire filter-chain `noisegate` on each EVGA capture channel. The level slider maps to an open threshold of `-60 dB` (0%) through `-20 dB` (100%), with a `-3 dB` close threshold. Enabling it switches the default PipeWire source to the virtual source.
-- **3-Zone RGB (CLI + GUI):** Modes `Off`, `Static`, `Breathing`, `Rainbow`, `Cycle`, and `Music` (CLI name: `reactive`), brightness, and independent colors for Zones A/B/C. The CLI supports one color for all zones (`--led-color`) or per-zone colors (`--led-a`, `--led-b`, `--led-c`).
+- **3-Zone RGB (CLI + GUI):** All 11 hardware effects from the Windows software — `off`, `static`, `pulse`, `breathing`, `rainbow`, `wave`, `mist`, `sonic`, `lightning`, `firework`, `frequency` — plus brightness and independent colors for Zones A/B/C. The CLI supports one color for all zones (`--led-color`) or per-zone colors (`--led-a`, `--led-b`, `--led-c`).
 - **Audio Setup (CLI + GUI):** Hardware DAC/ADC filter selection and PipeWire clock-rate forcing from `44.1 kHz` to `384 kHz`. The EVGA USB interface only exposes 32-bit `S32_LE` PCM (and `DSD_U32_BE`) streams, so bit depth is fixed at 32-bit; the GUI shows that hardware limit and does not generate a software bit-depth override.
 - **Desktop Integration:** Automatic dark/light theme detection (`Auto`, `Dark`, `Light`), desktop launcher (`EVGA NU Audio Control Panel`), and a `udev` rule for boot-time output/volume with `uaccess` rootless permissions. The GUI's boot-rule writer persists the full current hardware profile, mutes, and per-zone RGB colors.
 
@@ -25,7 +25,7 @@ Internally, the EVGA NU Audio uses an XMOS USB Audio Class 2.0 bridge (`3842:310
 | DS1882 L/R volume + stereo link | Yes | Yes |
 | Mic routing + boost | Yes | Yes |
 | DAC/ADC PCM filters | Yes | Yes |
-| RGB mode + brightness | Yes | Yes |
+| RGB mode (11 effects) + brightness | Yes (`--led-mode`) | Yes |
 | Independent Zone A/B/C colors | Yes (`--led-a/b/c`) | Yes |
 | Line-in volume/mute | Yes (PipeWire source) | Yes (PipeWire source) |
 | 10-band EQ / effects / reverb | No | Yes (PipeWire DSP) |
@@ -46,8 +46,14 @@ Other distributions:
 ```bash
 sudo make install
 sudo udevadm control --reload-rules
-sudo usermod -aG audio "$USER"   # log out and back in
+sudo udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=3842
 ```
+
+The rule grants access through `RUN{builtin}+="uaccess"`, which attaches an ACL for
+the active desktop user, so no logout is needed. It also sets `GROUP="audio"`; if
+you prefer group access instead, run `sudo usermod -aG audio "$USER"` and log back
+in. (`TAG+="uaccess"` alone is not enough in a `99-*` file: it is parsed after
+`73-seat-late.rules`, which is what caused `USB permission error on interface 1`.)
 
 Dependencies: Python 3 and `pyusb`; `PyQt6` for the GUI; `pipewire`, a session manager such as `wireplumber`, `pipewire-pulse` (or another `pactl` provider) and `swh-plugins` for the DSP/effects/mic-NR/line-in/sample-rate features; `polkit` for the GUI's boot-rule writer.
 
@@ -55,7 +61,7 @@ Dependencies: Python 3 and `pyusb`; `PyQt6` for the GUI; `pipewire`, a session m
 Turn your speaker/headphone volume down before the first run; `--hp-vol 100` is `0 dB` (full output). The CLI stores state in `~/.config/nu-audio-ctl/state.json`, so omitted flags keep their previous values. The flags mirror the hardware controls:
 ```bash
 nu-audio-ctl --output back --hp-vol 100   # rear 1/4" jack, 0 dB
-nu-audio-ctl --output rca                 # RCA line-out
+nu-audio-ctl --output rca                 # automatic relay (RCA with nothing plugged in)
 nu-audio-ctl --output front               # front-panel header
 nu-audio-ctl --hp-mute on --line-mute off
 nu-audio-ctl --mic front --mic-boost 20
@@ -75,8 +81,8 @@ Both reports are 64-byte HID feature reports sent to USB interface 1:
 
 **Audio report (`EA 01 11`):**
 - `0x0C`/`0x0E`: `0x80`; `0x0D`/`0x0F`: mic boost code (`0x00`, `0x08`, `0x10`, `0x18` for `0`, `+10`, `+20`, `+30 dB`).
-- `0x14`: headphone mute (`0x80` unmuted, `0xC0` muted).
-- `0x15`/`0x16`: L/R DS1882 attenuation, `0x00` = `0 dB`, `0x3F` = `-63 dB` (`0x32 - vol // 2`).
+- `0x14`/`0x16`: left/right headphone mute (`0x80` unmuted, `0xC0` muted).
+- `0x15`/`0x17`: left/right DS1882 attenuation, `0x00` = `0 dB`, `0x3F` = `-63 dB` (`0x32 - vol // 2`, volume `0` → `0x3F`). Verified against a `GET_REPORT` read-back of `0x14`–`0x17`.
 - `0x18`: mic routing (`0x80` auto, `0xC0` rear, `0xC1` front).
 - `0x19`: RCA line-out mute (`0x80` unmuted, `0x81` muted).
 - `0x1A`: output relay (`0x80` auto/RCA, `0xC0` rear 1/4", `0xC1` front panel).
@@ -84,10 +90,39 @@ Both reports are 64-byte HID feature reports sent to USB interface 1:
 - `0x21`: ADC filter `0x80 + index` (`0`–`3`).
 
 **LED report (`EA 01 20`):**
-- `0x04`: mode (`0` off, `1` static, `2` breathing, `3` rainbow, `4` cycle, `9` reactive/Music).
+- `0x04`: mode (`0` off, `1` static, `2` pulse, `3` breathing, `4` rainbow, `6` wave, `7` mist, `8` sonic, `9` lightning, `11` firework, `12` frequency). Values `5`, `10` and any other number are unused by the firmware.
 - Zone A: `0x21`/`0x23` = `1`, `0x22` = brightness (`0`–`255`), `0x24`–`0x26` = R/G/B.
 - Zone B: `0x27`/`0x29` = `1`, `0x28` = brightness, `0x2A`–`0x2C` = R/G/B.
 - Zone C: `0x2D`/`0x2F` = `1`, `0x2E` = brightness, `0x30`–`0x32` = R/G/B.
+
+## Windows Software Parity
+
+Parity was checked against the official **EVGA NU Audio 0.2.1.14 (Win10)** installer
+(sha256 `2477d7bf30273b136709596dc77e0fb5e52c0f95ad449da865b4cd1077a2158c`). The
+installer's `Library.dll` (assembly version `0.2.1.14`) contains the actual USB
+report layout used above (`AudioLibModel`, `AudioEqModel`, `AudioLedModel`,
+`AudioPcmModel`, `SoundDeviceVM`), so the byte offsets are taken from the binary
+rather than from the earlier third-party write-up.
+
+| Windows control | Windows transport | Linux status |
+|---|---|---|
+| Output relay `Auto` / `Back` / `Front` | USB byte `0x1A` (`0x80`/`0xC0`/`0xC1`) | Yes (`--output auto|back|front`; `rca`/`lineout`/`headphone` accepted as aliases) |
+| Headphone DS1882 L/R volume, link, mute | USB bytes `0x14`–`0x17` | Yes |
+| RCA line-out mute | USB byte `0x19` | Yes |
+| Microphone `Auto` / `Back` / `Front` | USB byte `0x18` | Yes (`--mic`) |
+| Mic boost `0`/`+10`/`+20`/`+30 dB` | USB bytes `0x0C`–`0x0F` | Yes |
+| AK4493 DAC filter (`0`–`5`), AK5572 ADC filter (`0`–`3`) | USB bytes `0x1C`, `0x21` | Yes |
+| RGB: 11 effects, brightness, 3 zones, per-zone colour | USB byte `0x04`, `0x21`–`0x32` | Yes |
+| RGB per-effect timing, direction, filter | USB bytes `0x08`–`0x1D` | Not exposed; firmware defaults are used |
+| 10-band EQ (`31 Hz`–`16 kHz`) | USB command `EA 01 30` (hardware DSP) | PipeWire `mbeq_1197` (software, per channel) |
+| Per-application EQ profiles / groups | Windows app profiles (`EQGroup0`–`10`) | Global DSP chain only |
+| Nahimic: Surround, Reverb ×6, Compressor ×3, Volume Stabilizer, Noise Reduction, Bass Boost, Voice Clarity, Treble Boost | Nahimic APO (`EVGA_NahimicAPI.dll`) | PipeWire DSP equivalents (`sc4_1882`, `plate_1423`, `mbeq_1197`, `noisegate`) |
+| Level meters (Speaker/SPDIF/Line/Mic) | Windows app peak meters | Not implemented (`pw-top` in PipeWire 1.6 has no peak column) |
+| Sample rate `44.1`–`384 kHz`, `16/24/32-bit` | Thesycon driver | Clock forced via `pw-metadata`; hardware exposes only `S32_LE`, so bit depth is fixed |
+| ASIO buffer size / DSD mode | Thesycon ASIO driver | Not applicable on Linux (use PipeWire/JACK) |
+| Default render/capture device switching | Windows audio endpoints | PipeWire default sink/source |
+| Firmware update | `dfucons.exe` + bundled `EVGA_Audio_XMOS_20200205_Ver0x032_DFU_IS25LP016D.bin` | Not implemented (device already reports firmware `0.32`, the version in that image) |
+| Auto-update / language / start minimised | Windows app settings | Not applicable |
 
 ## Current Limitations
 - **Bit depth is fixed by the USB hardware at 32-bit `S32_LE`.** PipeWire processes audio in `float32`; 16-bit/24-bit output formats are not configurable, and no bit-depth override is written. (The legacy `bit_depth` field may still appear in `state.json`.)
@@ -98,3 +133,6 @@ Both reports are 64-byte HID feature reports sent to USB interface 1:
 - **Line-in, EQ/effects, mic noise reduction, and sample-rate forcing are PipeWire/PulseAudio integration features**, not EVGA HID registers; they only apply while PipeWire and `pactl`/`pw-metadata` are running.
 - **The installed `udev` rule sets the relay to `back` and headphone volume to 100% at boot.** The GUI's "Save Hardware & RGB Profile as Boot Default" writes a fuller `/etc/udev/rules.d/99-evga-nu-audio.rules` (including mutes, filters, and per-zone colors) using the resolved `nu-audio-ctl` path; the CLI itself does not update the boot rule.
 - **The hardware's `DSD_U32_BE` USB mode is not controlled by these tools**; playback is configured as PCM.
+- **RGB effect timing/direction/filter are not exposed.** The reports leave those fields at the firmware defaults; only mode, brightness and the three zone colours are written. The Windows app stored a separate set of timings per effect.
+- **The XMOS hardware equalizer (`EA 01 30`) is intentionally left flat**; the 10-band EQ, boosts and Nahimic-style effects run in the PipeWire filter chain so they apply to every PipeWire client. Sending both would equalize twice.
+- **Per-channel level meters, the ASIO driver, and firmware flashing are not implemented.** Firmware flashing in particular is a destructive DFU operation that the Windows tool performs with a bundled image through `dfucons.exe`.
