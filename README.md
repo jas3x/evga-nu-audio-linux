@@ -79,6 +79,7 @@ Run `nu-audio-gui` for the full control panel, including per-zone RGB, EQ/effect
 Both reports are 64-byte HID feature reports sent to USB interface 1:
 - `bmRequestType=0x21`, `bRequest=0x09` (`SET_REPORT`), `wValue=0x0300` (feature report 0), `wIndex=1`, `wLength=64`.
 - The kernel driver is detached from interface 1 for the transfer and reattached afterwards.
+- Sending a report while the USB audio stream is open stops playback (`endpoint not enabled`). The tools briefly unlink the PipeWire DSP output and suspend the raw EVGA sink during the transfer, then resume and relink it, so PipeWire and browser audio stay running.
 
 **Audio report (`EA 01 11`):**
 - `0x0C`/`0x0E`: `0x80`; `0x0D`/`0x0F`: mic boost code (`0x00`, `0x08`, `0x10`, `0x18` for `0`, `+10`, `+20`, `+30 dB`).

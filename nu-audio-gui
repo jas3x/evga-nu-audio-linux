@@ -226,7 +226,7 @@ class NuAudioSuite(QWidget):
         # a SET_REPORT + state write for every pixel.
         self._hw_timer = QTimer(self)
         self._hw_timer.setSingleShot(True)
-        self._hw_timer.setInterval(60)
+        self._hw_timer.setInterval(200)
         self._hw_timer.timeout.connect(self._push_hw)
         self.setWindowTitle("EVGA NU Audio")
         self.setFixedWidth(580)
@@ -637,7 +637,9 @@ class NuAudioSuite(QWidget):
 
         self.hp_mute.setChecked(self.state.get("hp_mute", False))
         self.ln_mute.setChecked(self.state.get("line_mute", False))
+        self.link_cb.blockSignals(True)
         self.link_cb.setChecked(self.state.get("hp_link", True))
+        self.link_cb.blockSignals(False)
         self.li_mute.setChecked(self.state.get("linein_mute", False))
 
         self.li_sl.blockSignals(True)

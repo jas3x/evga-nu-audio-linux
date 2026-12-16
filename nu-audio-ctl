@@ -225,12 +225,90 @@ def build_led_pkt(st):
     buf[0x2F], buf[0x30], buf[0x31], buf[0x32] = 1, rc, gc, bc
     return buf
 
+def sink_state(name):
+    for ln in pactl_lines("list", "short", "sinks"):
+        parts = ln.split()
+        if len(parts) >= 2 and parts[1] == name:
+            return parts[-1]
+    return None
+
+def set_sink_suspended(name, suspended):
+    try:
+        subprocess.run(
+            ["pactl", "suspend-sink", name, "1" if suspended else "0"],
+            check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return False
+    target = "SUSPENDED" if suspended else None
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline:
+        state = sink_state(name)
+        if suspended:
+            if state == target:
+                return True
+        elif state and state != target:
+            return True
+        time.sleep(0.03)
+    return True
+
+def find_dsp_links(sink):
+    links = []
+    try:
+        res = subprocess.run(["pw-link", "-l"], capture_output=True, text=True,
+                             check=False, timeout=2)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return links
+    src = None
+    for raw in res.stdout.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if not raw[0].isspace() and "->" not in line:
+            src = line
+        elif src and "->" in line:
+            dst = line.split("->", 1)[1].strip()
+            if src.startswith("nuaudio_dsp_out:") and dst.startswith(sink + ":playback_"):
+                links.append((src, dst))
+    return links
+
+def run_pw_link(args):
+    try:
+        subprocess.run(["pw-link", *args], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pass
+
 def apply_all(st, send_led=True):
     pkts = [build_audio_pkt(st)]
     if send_led:
         pkts.append(build_led_pkt(st))
-    send_packets(pkts)
-    save_state(st)
+    # The EVGA firmware drops the active USB audio endpoint when it receives a
+    # vendor SET_REPORT while the PCM is streaming. Unlink the DSP from the raw
+    # EVGA sink and suspend that sink during the transfer, then resume it and
+    # restore the links. PipeWire stays up, so browsers keep their audio streams.
+    sink = None
+    prev_sink = None
+    links = []
+    if os.environ.get("XDG_RUNTIME_DIR"):
+        sink = find_evga_sink()
+        if sink:
+            prev_sink = get_default("sink")
+            links = find_dsp_links(sink)
+            for src, dst in links:
+                run_pw_link(["-d", src, dst])
+            set_sink_suspended(sink, True)
+    try:
+        send_packets(pkts)
+        save_state(st)
+    finally:
+        if sink:
+            set_sink_suspended(sink, False)
+            for src, dst in links:
+                run_pw_link([src, dst])
+            if prev_sink and node_exists("sinks", prev_sink) and get_default("sink") != prev_sink:
+                subprocess.run(["pactl", "set-default-sink", prev_sink], check=False,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def main():
     p = argparse.ArgumentParser(description="EVGA NU Audio (3842:3100) Linux Hardware & RGB Controller")
