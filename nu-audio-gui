@@ -45,26 +45,42 @@ EQ_PRESETS = {
     "Voice Clarity": [-3, -2, 0, 2, 4, 5, 4, 2, 0, -1],
 }
 
-MIC_BOOST_STEPS = [0, 10, 20, 30]
-
-# (threshold_db, ratio, makeup_gain_db)
-COMP_MODES = {
-    "Off": (0.0, 1.0, 0.0),
-    "Softer": (-26.0, 3.0, 2.0),
-    "Balanced": (-20.0, 4.5, 4.0),
-    "Louder": (-14.0, 6.0, 6.0),
-}
-
-# (reverb_time_s, damping, dry_wet_mix) or None for Off
 REVERB_ROOMS = {
     "Off": None,
-    "Small Room": (0.4, 0.7, 0.15),
-    "Living Room": (0.8, 0.55, 0.22),
-    "Concert Hall": (1.8, 0.4, 0.30),
-    "Studio": (0.6, 0.65, 0.18),
-    "Arena": (2.6, 0.3, 0.35),
-    "Bath": (1.2, 0.25, 0.28),
+    "Studio": (0.8, 0.70, 0.14),
+    "Theater": (1.8, 0.55, 0.22),
+    "Live": (2.6, 0.45, 0.28),
+    "Cave": (4.5, 0.20, 0.42),
+    "Church": (5.8, 0.35, 0.38),
+    "Stadium": (6.5, 0.30, 0.35),
 }
+
+COMP_MODES = {
+    "Off": (0.0, 1.0, 0.0),
+    "Softer": (-16.0, 2.5, 1.5),
+    "Balanced": (-22.0, 4.0, 3.0),
+    "Louder": (-28.0, 6.5, 5.5),
+}
+
+DAC_FILTERS = [
+    "Sharp Roll-Off",
+    "Slow Roll-Off",
+    "Short Delay Sharp (Default)",
+    "Short Delay Slow",
+    "Super Slow Roll-Off",
+    "Low Dispersion Short Delay",
+]
+
+ADC_FILTERS = [
+    "Sharp Roll-Off (Default)",
+    "Slow Roll-Off",
+    "Short Delay Sharp",
+    "Short Delay Slow",
+]
+
+SAMPLE_RATES = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000]
+BIT_DEPTHS = [16, 24, 32]
+MIC_BOOST_STEPS = [0, 10, 20, 30]
 
 THEMES = {
     "dark": {
@@ -109,15 +125,15 @@ def make_qss(c):
     QLabel#Section {{ font-size: 11px; font-weight: 700; color: {c['sub']}; letter-spacing: 1px; }}
     QLabel#DbBadge {{ background-color: {c['badge']}; border: 1px solid {c['border']}; border-radius: 6px; padding: 3px 8px; font-family: monospace; font-weight: 600; color: {c['badge_fg']}; }}
     QTabWidget::pane {{ border: none; }}
-    QTabBar::tab {{ background: {c['btn']}; color: {c['btn_fg']}; border: 1px solid {c['btn_b']}; padding: 8px 16px; border-radius: 8px; margin-right: 6px; font-weight: 600; }}
+    QTabBar::tab {{ background: {c['btn']}; color: {c['btn_fg']}; border: 1px solid {c['btn_b']}; padding: 8px 12px; border-radius: 8px; margin-right: 5px; font-weight: 600; }}
     QTabBar::tab:selected {{ background: #dc2626; color: #ffffff; border-color: #ef4444; }}
-    QPushButton#SegBtn, QPushButton#MuteBtn {{ background-color: {c['btn']}; border: 1px solid {c['btn_b']}; border-radius: 8px; padding: 7px 10px; font-weight: 600; color: {c['btn_fg']}; }}
+    QPushButton#SegBtn, QPushButton#MuteBtn {{ background-color: {c['btn']}; border: 1px solid {c['btn_b']}; border-radius: 8px; padding: 6px 10px; font-weight: 600; color: {c['btn_fg']}; }}
     QPushButton#SegBtn:hover, QPushButton#MuteBtn:hover {{ background-color: {c['hover']}; color: {c['title']}; }}
     QPushButton#SegBtn:checked {{ background-color: #dc2626; border-color: #ef4444; color: #ffffff; }}
     QPushButton#MuteBtn:checked {{ background-color: #991b1b; border-color: #ef4444; color: #fecaca; }}
     QPushButton#ActionBtn {{ background-color: #1d4ed8; border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; color: #ffffff; }}
     QPushButton#ActionBtn:hover {{ background-color: #2563eb; }}
-    QComboBox {{ background-color: {c['btn']}; border: 1px solid {c['btn_b']}; border-radius: 8px; padding: 6px 10px; font-weight: 600; }}
+    QComboBox {{ background-color: {c['btn']}; border: 1px solid {c['btn_b']}; border-radius: 8px; padding: 5px 10px; font-weight: 600; }}
     QSlider::groove:horizontal {{ height: 6px; background: {c['groove']}; border-radius: 3px; }}
     QSlider::sub-page:horizontal {{ background: #dc2626; border-radius: 3px; }}
     QSlider::handle:horizontal {{ background: #ffffff; border: 2px solid #ef4444; width: 15px; height: 15px; margin: -5px 0; border-radius: 8px; }}
@@ -158,7 +174,7 @@ class NuAudioSuite(QWidget):
         self.app = app
         self.state = nu_ctl.load_state()
         self.setWindowTitle("EVGA NU Audio")
-        self.setFixedWidth(540)
+        self.setFixedWidth(580)
         self.build_ui()
         self.apply_theme(self.state.get("theme", "system"))
         self.sync_ui()
@@ -167,7 +183,7 @@ class NuAudioSuite(QWidget):
         f = QFrame()
         f.setObjectName("Card")
         l = QVBoxLayout(f)
-        l.setContentsMargins(14, 12, 14, 12)
+        l.setContentsMargins(14, 11, 14, 11)
         l.setSpacing(8)
         return f, l
 
@@ -193,7 +209,7 @@ class NuAudioSuite(QWidget):
         tb = QVBoxLayout()
         t = QLabel("EVGA NU AUDIO")
         t.setObjectName("Title")
-        s = QLabel("AKM AK4493  •  XMOS 3842:3100  •  DS1882  •  3-Zone RGB")
+        s = QLabel("AKM AK4493 DAC  •  AK5572 ADC  •  XMOS 3842:3100  •  DS1882")
         s.setObjectName("Subtitle")
         tb.addWidget(t)
         tb.addWidget(s)
@@ -214,12 +230,13 @@ class NuAudioSuite(QWidget):
         root.addLayout(hdr)
 
         tabs = QTabWidget()
-        tabs.addTab(self.build_hw_tab(), "Hardware & Gain")
-        tabs.addTab(self.build_dsp_tab(), "Equalizer & Effects")
+        tabs.addTab(self.build_hw_tab(), "Hardware && Mixer")
+        tabs.addTab(self.build_dsp_tab(), "Equalizer && Effects")
         tabs.addTab(self.build_rgb_tab(), "RGB Lighting")
+        tabs.addTab(self.build_setup_tab(), "Audio Setup")
         root.addWidget(tabs)
 
-        sb = QPushButton("Save Hardware & RGB Profile as Boot Default")
+        sb = QPushButton("Save Hardware && RGB Profile as Boot Default")
         sb.setObjectName("ActionBtn")
         sb.clicked.connect(self.save_boot)
         root.addWidget(sb)
@@ -228,7 +245,7 @@ class NuAudioSuite(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 8, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(9)
 
         c1, l1 = self.card()
         l1.addWidget(self.sec("ANALOG OUTPUT RELAY"))
@@ -272,11 +289,11 @@ class NuAudioSuite(QWidget):
         lay.addWidget(c2)
 
         c3, l3 = self.card()
-        l3.addWidget(self.sec("MICROPHONE INPUT & PREAMP BOOST"))
+        l3.addWidget(self.sec("MICROPHONE & LINE-IN MIXER"))
         rm = QHBoxLayout()
         self.mic_group = QButtonGroup(self)
         self.mic_btns = {}
-        for k, txt in [("auto", "Auto"), ("back", "Rear Mic"), ("front", "Front Mic")]:
+        for k, txt in [("auto", "Mic: Auto"), ("back", "Rear Mic"), ("front", "Front Mic")]:
             b = QPushButton(txt)
             b.setObjectName("SegBtn")
             b.setCheckable(True)
@@ -298,6 +315,23 @@ class NuAudioSuite(QWidget):
             self.boost_btns[db] = b
             rb.addWidget(b)
         l3.addLayout(rb)
+
+        r_li = QHBoxLayout()
+        self.li_mute = QPushButton("Mute Line-In")
+        self.li_mute.setObjectName("MuteBtn")
+        self.li_mute.setCheckable(True)
+        self.li_mute.clicked.connect(self.on_linein)
+        self.li_sl = QSlider(Qt.Orientation.Horizontal)
+        self.li_sl.setRange(0, 100)
+        self.li_sl.valueChanged.connect(self.on_linein)
+        self.li_lbl = QLabel("100%")
+        self.li_lbl.setObjectName("DbBadge")
+        self.li_lbl.setFixedWidth(68)
+        self.li_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        r_li.addWidget(self.li_mute)
+        r_li.addWidget(self.li_sl)
+        r_li.addWidget(self.li_lbl)
+        l3.addLayout(r_li)
         lay.addWidget(c3)
         return w
 
@@ -329,7 +363,7 @@ class NuAudioSuite(QWidget):
             vl.setStyleSheet("font-size:10px; font-family:monospace;")
             sl = QSlider(Qt.Orientation.Vertical)
             sl.setRange(-12, 12)
-            sl.setFixedHeight(85)
+            sl.setFixedHeight(75)
             sl.valueChanged.connect(lambda val, i=idx, lb=vl: self.on_eq_band(i, val, lb))
             fl = QLabel(fq)
             fl.setStyleSheet("font-size:10px;")
@@ -364,14 +398,35 @@ class NuAudioSuite(QWidget):
             r_comp.addWidget(b)
         l3.addLayout(r_comp)
 
-        r_rev = QHBoxLayout()
-        r_rev.addWidget(self.sec("REVERB ROOM"))
+        r_sr = QHBoxLayout()
+        self.surr_cb = QCheckBox("Virtual Surround")
+        self.surr_cb.stateChanged.connect(self.apply_pipewire_dsp)
+        self.stab_cb = QCheckBox("Volume Stabilizer")
+        self.stab_cb.stateChanged.connect(self.apply_pipewire_dsp)
         self.rev_cb = QComboBox()
-        self.rev_cb.addItems(list(REVERB_ROOMS.keys()))
-        self.rev_cb.currentTextChanged.connect(lambda m: self.set_dsp_mode("reverb_room", m))
-        r_rev.addStretch()
-        r_rev.addWidget(self.rev_cb)
-        l3.addLayout(r_rev)
+        self.rev_cb.addItems([f"Reverb: {r}" for r in REVERB_ROOMS.keys()])
+        self.rev_cb.currentIndexChanged.connect(self.apply_pipewire_dsp)
+        r_sr.addWidget(self.surr_cb)
+        r_sr.addWidget(self.stab_cb)
+        r_sr.addStretch()
+        r_sr.addWidget(self.rev_cb)
+        l3.addLayout(r_sr)
+
+        r_nr = QHBoxLayout()
+        self.nr_cb = QCheckBox("Mic Noise Reduction")
+        self.nr_cb.setFixedWidth(160)
+        self.nr_cb.stateChanged.connect(self.apply_pipewire_dsp)
+        self.nr_sl = QSlider(Qt.Orientation.Horizontal)
+        self.nr_sl.setRange(0, 100)
+        self.nr_lbl = QLabel("50%")
+        self.nr_lbl.setObjectName("DbBadge")
+        self.nr_lbl.setFixedWidth(68)
+        self.nr_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.nr_sl.valueChanged.connect(lambda v: (self.nr_lbl.setText(f"{v}%"), self.apply_pipewire_dsp()))
+        r_nr.addWidget(self.nr_cb)
+        r_nr.addWidget(self.nr_sl)
+        r_nr.addWidget(self.nr_lbl)
+        l3.addLayout(r_nr)
         lay.addWidget(c3)
         return w
 
@@ -437,6 +492,52 @@ class NuAudioSuite(QWidget):
         lay.addWidget(c2)
         return w
 
+    def build_setup_tab(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 8, 0, 0)
+        lay.setSpacing(10)
+
+        c1, l1 = self.card()
+        l1.addWidget(self.sec("HARDWARE PCM DIGITAL ROLL-OFF FILTERS (AK4493 / AK5572)"))
+        r_dac = QHBoxLayout()
+        r_dac.addWidget(QLabel("Speaker / Headphone DAC Filter:"))
+        self.dac_flt_cb = QComboBox()
+        self.dac_flt_cb.addItems(DAC_FILTERS)
+        self.dac_flt_cb.currentIndexChanged.connect(lambda idx: self.set_hw("pcm_filter_dac", idx))
+        r_dac.addStretch()
+        r_dac.addWidget(self.dac_flt_cb)
+        l1.addLayout(r_dac)
+
+        r_adc = QHBoxLayout()
+        r_adc.addWidget(QLabel("Line-In ADC Filter:"))
+        self.adc_flt_cb = QComboBox()
+        self.adc_flt_cb.addItems(ADC_FILTERS)
+        self.adc_flt_cb.currentIndexChanged.connect(lambda idx: self.set_hw("pcm_filter_adc", idx))
+        r_adc.addStretch()
+        r_adc.addWidget(self.adc_flt_cb)
+        l1.addLayout(r_adc)
+        lay.addWidget(c1)
+
+        c2, l2 = self.card()
+        l2.addWidget(self.sec("SAMPLE RATE & BIT DEPTH (PIPEWIRE CLOCK)"))
+        r_sr = QHBoxLayout()
+        self.rate_cb = QComboBox()
+        self.rate_cb.addItems([f"{r / 1000:g} kHz" for r in SAMPLE_RATES])
+        self.depth_cb = QComboBox()
+        self.depth_cb.addItems([f"{b}-bit" for b in BIT_DEPTHS])
+        apply_clk = QPushButton("Apply Clock Format")
+        apply_clk.setObjectName("SegBtn")
+        apply_clk.clicked.connect(self.apply_clock)
+        r_sr.addWidget(QLabel("Format:"))
+        r_sr.addWidget(self.rate_cb)
+        r_sr.addWidget(self.depth_cb)
+        r_sr.addStretch()
+        r_sr.addWidget(apply_clk)
+        l2.addLayout(r_sr)
+        lay.addWidget(c2)
+        return w
+
     def hslider(self, lay, tag, cb):
         r = QHBoxLayout()
         t = QLabel(tag)
@@ -447,7 +548,7 @@ class NuAudioSuite(QWidget):
         sl.valueChanged.connect(cb)
         bg = QLabel("100%")
         bg.setObjectName("DbBadge")
-        bg.setFixedWidth(96)
+        bg.setFixedWidth(116)
         bg.setAlignment(Qt.AlignmentFlag.AlignCenter)
         r.addWidget(t)
         r.addWidget(sl)
@@ -465,12 +566,22 @@ class NuAudioSuite(QWidget):
         self.boost_btns.get(self.state.get("mic_boost", 0), self.boost_btns[0]).setChecked(True)
         self.led_btns.get(self.state.get("led_mode", "static"), self.led_btns["static"]).setChecked(True)
         self.comp_btns.get(self.state.get("comp_mode", "Off"), self.comp_btns["Off"]).setChecked(True)
+
+        rev = self.state.get("reverb_room", "Off")
+        rooms = list(REVERB_ROOMS.keys())
         self.rev_cb.blockSignals(True)
-        self.rev_cb.setCurrentText(self.state.get("reverb_room", "Off"))
+        self.rev_cb.setCurrentIndex(rooms.index(rev) if rev in rooms else 0)
         self.rev_cb.blockSignals(False)
+
         self.hp_mute.setChecked(self.state.get("hp_mute", False))
         self.ln_mute.setChecked(self.state.get("line_mute", False))
         self.link_cb.setChecked(self.state.get("hp_link", True))
+        self.li_mute.setChecked(self.state.get("linein_mute", False))
+
+        self.li_sl.blockSignals(True)
+        self.li_sl.setValue(self.state.get("linein_vol", 100))
+        self.li_sl.blockSignals(False)
+        self.li_lbl.setText(f"{self.li_sl.value()}%")
 
         for sl, db, k in [(self.sl_l, self.db_l, "hp_vol_l"), (self.sl_r, self.db_r, "hp_vol_r")]:
             sl.blockSignals(True)
@@ -492,6 +603,23 @@ class NuAudioSuite(QWidget):
         self.eq_toggle.blockSignals(True)
         self.eq_toggle.setChecked(self.state.get("eq_enabled", False))
         self.eq_toggle.blockSignals(False)
+
+        self.surr_cb.blockSignals(True)
+        self.surr_cb.setChecked(self.state.get("surround", False))
+        self.surr_cb.blockSignals(False)
+
+        self.stab_cb.blockSignals(True)
+        self.stab_cb.setChecked(self.state.get("stabilizer", False))
+        self.stab_cb.blockSignals(False)
+
+        self.nr_cb.blockSignals(True)
+        self.nr_cb.setChecked(self.state.get("noise_on", False))
+        self.nr_cb.blockSignals(False)
+
+        self.nr_sl.blockSignals(True)
+        self.nr_sl.setValue(self.state.get("noise_level", 50))
+        self.nr_sl.blockSignals(False)
+        self.nr_lbl.setText(f"{self.nr_sl.value()}%")
 
         for cb, sl, lb, sk, gk in [
             (self.bass_cb, self.bass_sl, self.bass_lbl, "bass_on", "bass_gain"),
@@ -515,6 +643,19 @@ class NuAudioSuite(QWidget):
             sl.blockSignals(False)
             self.eq_lbls[i].setText(f"{v:+d}dB")
 
+        self.dac_flt_cb.blockSignals(True)
+        self.dac_flt_cb.setCurrentIndex(self.state.get("pcm_filter_dac", 2))
+        self.dac_flt_cb.blockSignals(False)
+
+        self.adc_flt_cb.blockSignals(True)
+        self.adc_flt_cb.setCurrentIndex(self.state.get("pcm_filter_adc", 0))
+        self.adc_flt_cb.blockSignals(False)
+
+        sr = self.state.get("sample_rate", 48000)
+        bd = self.state.get("bit_depth", 32)
+        self.rate_cb.setCurrentIndex(SAMPLE_RATES.index(sr) if sr in SAMPLE_RATES else 1)
+        self.depth_cb.setCurrentIndex(BIT_DEPTHS.index(bd) if bd in BIT_DEPTHS else 2)
+
     def set_hw(self, k, v):
         self.state[k] = v
         try:
@@ -532,6 +673,29 @@ class NuAudioSuite(QWidget):
     def set_dsp_mode(self, k, v):
         self.state[k] = v
         self.apply_pipewire_dsp()
+
+    def on_linein(self):
+        vol = self.li_sl.value()
+        muted = self.li_mute.isChecked()
+        self.li_lbl.setText(f"{vol}%")
+        self.state["linein_vol"] = vol
+        self.state["linein_mute"] = muted
+        nu_ctl.save_state(self.state)
+        out = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, check=False).stdout
+        for ln in out.splitlines():
+            if "EVGA_NU_Audio" in ln and ".monitor" not in ln:
+                src = ln.split()[1]
+                subprocess.run(["pactl", "set-source-volume", src, f"{vol}%"], check=False)
+                subprocess.run(["pactl", "set-source-mute", src, "1" if muted else "0"], check=False)
+
+    def apply_clock(self):
+        sr = SAMPLE_RATES[self.rate_cb.currentIndex()]
+        bd = BIT_DEPTHS[self.depth_cb.currentIndex()]
+        self.state["sample_rate"] = sr
+        self.state["bit_depth"] = bd
+        nu_ctl.save_state(self.state)
+        subprocess.run(["pw-metadata", "-n", "settings", "0", "clock.force-rate", str(sr)], check=False)
+        QMessageBox.information(self, "Clock Updated", f"PipeWire clock requested at {sr / 1000:g} kHz / {bd}-bit.")
 
     def on_bri(self, v):
         self.state["led_brightness"] = v
@@ -591,13 +755,21 @@ class NuAudioSuite(QWidget):
     def apply_pipewire_dsp(self):
         eq_on = self.eq_toggle.isChecked()
         comp_m = self.state.get("comp_mode", "Off")
-        rev_m = self.rev_cb.currentText()
+        rev_m = list(REVERB_ROOMS.keys())[self.rev_cb.currentIndex()]
+        surr_on = self.surr_cb.isChecked()
+        stab_on = self.stab_cb.isChecked()
+        nr_on = self.nr_cb.isChecked()
+        nr_lvl = self.nr_sl.value()
         b_on, v_on, t_on = self.bass_cb.isChecked(), self.voice_cb.isChecked(), self.treb_cb.isChecked()
         b_g, v_g, t_g = self.bass_sl.value(), self.voice_sl.value(), self.treb_sl.value()
         self.state.update({
             "eq_enabled": eq_on,
             "comp_mode": comp_m,
             "reverb_room": rev_m,
+            "surround": surr_on,
+            "stabilizer": stab_on,
+            "noise_on": nr_on,
+            "noise_level": nr_lvl,
             "bass_on": b_on,
             "bass_gain": b_g,
             "voice_on": v_on,
@@ -612,7 +784,7 @@ class NuAudioSuite(QWidget):
         conf_path = os.path.join(conf_dir, "99-nuaudio-dsp.conf")
         raw = "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
 
-        if not any([eq_on, comp_m != "Off", rev_m != "Off", b_on, v_on, t_on]):
+        if not any([eq_on, comp_m != "Off", rev_m != "Off", surr_on, stab_on, b_on, v_on, t_on]):
             if os.path.exists(conf_path):
                 os.remove(conf_path)
             subprocess.run(["systemctl", "--user", "restart", "pipewire", "wireplumber"], check=False)
@@ -636,6 +808,10 @@ class NuAudioSuite(QWidget):
         if t_on:
             for i in (11, 12, 13, 14):
                 mbeq[i] += t_g
+        if surr_on:
+            mbeq[0] += 2.0
+            mbeq[12] += 3.0
+            mbeq[13] += 3.5
 
         mbeq = [max(-24.0, min(24.0, float(x))) for x in mbeq]
         ctrl = "\n".join(
@@ -650,17 +826,22 @@ class NuAudioSuite(QWidget):
             )
         )
         thr, rat, mkp = COMP_MODES.get(comp_m, (0.0, 1.0, 0.0))
+        if stab_on and comp_m == "Off":
+            thr, rat, mkp = (-20.0, 3.5, 2.5)
         r_time, r_damp, r_wet = REVERB_ROOMS.get(rev_m) or (0.5, 0.5, 0.0)
+        if surr_on and rev_m == "Off":
+            r_time, r_damp, r_wet = (0.45, 0.75, 0.12)
+
         conf = f"""context.modules = [
 {{ name = libpipewire-module-filter-chain
 args = {{
 node.description = "EVGA NU Audio DSP"
-media.name = "EVGA NU Audio DSP"
+media.name       = "EVGA NU Audio DSP"
 filter.graph = {{
 nodes = [
 {{ type = ladspa name = eq plugin = mbeq_1197 label = mbeq control = {{
 {ctrl}
-}} }}
+                    }} }}
 {{ type = ladspa name = comp plugin = sc4_1882 label = sc4 control = {{ "RMS/peak" = 0.0 "Attack time (ms)" = 15.0 "Release time (ms)" = 400.0 "Threshold level (dB)" = {thr} "Ratio (1:n)" = {rat} "Knee radius (dB)" = 6.0 "Makeup gain (dB)" = {mkp} }} }}
 {{ type = ladspa name = rev plugin = plate_1423 label = plate control = {{ "Reverb time" = {r_time} "Damping" = {r_damp} "Dry/wet mix" = {r_wet} }} }}
 ]
@@ -686,23 +867,15 @@ playback.props = {{ node.name = "nuaudio_dsp_out" node.passive = true target.obj
             f"/usr/bin/nu-audio-ctl --output {st.get('output', 'back')} "
             f"--hp-vol-l {st.get('hp_vol_l', 100)} --hp-vol-r {st.get('hp_vol_r', 100)} "
             f"--mic {st.get('mic', 'auto')} --mic-boost {st.get('mic_boost', 0)} "
+            f"--pcm-filter-dac {st.get('pcm_filter_dac', 2)} --pcm-filter-adc {st.get('pcm_filter_adc', 0)} "
             f"--led-mode {st.get('led_mode', 'static')} --led-brightness {st.get('led_brightness', 100)}"
         )
         rule = (
-            'SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0664", GROUP="audio"\n'
+            'SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0664", GROUP="audio", TAG+="uaccess"\n'
             f'ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", RUN+="{cmd}"\n'
         )
-        res = subprocess.run(
-            [
-                "pkexec",
-                "sh",
-                "-c",
-                f"printf '%s' {shlex.quote(rule)} > /etc/udev/rules.d/99-evga-nu-audio.rules && udevadm control --reload-rules",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        shell_cmd = f"printf '%s' {shlex.quote(rule)} > /etc/udev/rules.d/99-evga-nu-audio.rules && udevadm control --reload-rules"
+        res = subprocess.run(["pkexec", "sh", "-c", shell_cmd], capture_output=True, text=True, check=False)
         if res.returncode == 0:
             QMessageBox.information(self, "Saved", "Boot udev rule updated.")
         else:
