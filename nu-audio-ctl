@@ -1,42 +1,84 @@
 #!/usr/bin/env python3
-import argparse, sys, usb.core
+import argparse, json, os, sys, usb.core
 
 VID, PID = 0x3842, 0x3100
-MODES = {"auto": 0x80, "rca": 0x80, "lineout": 0x80, "back": 0xC0, "headphone": 0xC0, "front": 0xC1}
+OUT_MODES = {"auto": 0x80, "rca": 0x80, "lineout": 0x80, "back": 0xC0, "headphone": 0xC0, "front": 0xC1}
+MIC_MODES = {"auto": 0x80, "back": 0xC0, "front": 0xC1}
+STATE_PATH = os.path.expanduser("~/.config/nu-audio-ctl/state.json")
+DEFAULT_STATE = {"output": "back", "hp_vol_l": 100, "hp_vol_r": 100, "hp_link": True, "hp_mute": False, "line_mute": False, "mic": "auto", "theme": "system"}
 
-def main():
-    p = argparse.ArgumentParser(description="Control EVGA NU Audio (3842:3100) relay & DS1882 amp on Linux.")
-    p.add_argument("-o", "--output", choices=list(MODES), default="back", help="Output target (default: back)")
-    p.add_argument("-v", "--hp-vol", type=int, default=100, help="Headphone amp volume 0-100 (default: 100)")
-    p.add_argument("-m", "--hp-mute", action="store_true", help="Mute DS1882 headphone output")
-    args = p.parse_args()
+def load_state():
+    st = DEFAULT_STATE.copy()
+    try:
+        if os.path.exists(STATE_PATH):
+            with open(STATE_PATH) as f:
+                st.update(json.load(f))
+    except Exception:
+        pass
+    return st
 
+def save_state(st):
+    try:
+        os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+        with open(STATE_PATH, "w") as f:
+            json.dump(st, f, indent=2)
+    except Exception:
+        pass
+
+def vol_to_atten(vol):
+    v = max(0, min(100, int(vol)))
+    return max(0, min(0x3F, 0x32 - (v // 2))) if v > 0 else 0x3F
+
+def apply_hardware(st):
     dev = usb.core.find(idVendor=VID, idProduct=PID)
     if not dev:
-        sys.exit("Error: EVGA NU Audio (3842:3100) not found.")
-
+        raise RuntimeError("EVGA NU Audio (3842:3100) not found.")
     reattach = False
     try:
         if dev.is_kernel_driver_active(1):
             dev.detach_kernel_driver(1)
             reattach = True
     except usb.core.USBError as e:
-        sys.exit(f"Permission error on USB interface 1: {e}\nRun with sudo or install udev rules.")
-
+        raise PermissionError(f"USB permission error on interface 1: {e}\nRun with sudo or install udev rules.")
     try:
-        vol = max(0, min(100, args.hp_vol))
-        atten = max(0, min(0x3F, 0x32 - (vol // 2))) if vol > 0 else 0x3F
         buf = bytearray(64)
         buf[0:3] = b"\xEA\x01\x11"
-        buf[0x14] = 0xC0 if args.hp_mute else 0x80
-        buf[0x15] = buf[0x16] = atten
-        buf[0x1A] = MODES[args.output]
+        buf[0x14] = 0xC0 if st["hp_mute"] else 0x80
+        buf[0x15] = vol_to_atten(st["hp_vol_l"])
+        buf[0x16] = vol_to_atten(st["hp_vol_r"])
+        buf[0x18] = MIC_MODES.get(st["mic"], 0x80)
+        buf[0x19] = 0x81 if st["line_mute"] else 0x80
+        buf[0x1A] = OUT_MODES.get(st["output"], 0xC0)
         dev.ctrl_transfer(0x21, 0x09, 0x0300, 1, buf, timeout=2000)
-        print(f"OK: output={args.output} (0x{buf[0x1A]:02X}), hp_vol={vol}% (atten=0x{atten:02X}), mute={args.hp_mute}")
+        save_state(st)
     finally:
         if reattach:
             try: dev.attach_kernel_driver(1)
             except usb.core.USBError: pass
+
+def main():
+    p = argparse.ArgumentParser(description="EVGA NU Audio (3842:3100) Linux Hardware Controller")
+    p.add_argument("-o", "--output", choices=list(OUT_MODES))
+    p.add_argument("-v", "--hp-vol", type=int)
+    p.add_argument("--hp-vol-l", type=int)
+    p.add_argument("--hp-vol-r", type=int)
+    p.add_argument("--hp-mute", choices=["on", "off"])
+    p.add_argument("--line-mute", choices=["on", "off"])
+    p.add_argument("--mic", choices=list(MIC_MODES))
+    args = p.parse_args()
+    st = load_state()
+    if args.output is not None: st["output"] = args.output
+    if args.hp_vol is not None: st["hp_vol_l"] = st["hp_vol_r"] = args.hp_vol
+    if args.hp_vol_l is not None: st["hp_vol_l"] = args.hp_vol_l
+    if args.hp_vol_r is not None: st["hp_vol_r"] = args.hp_vol_r
+    if args.hp_mute is not None: st["hp_mute"] = (args.hp_mute == "on")
+    if args.line_mute is not None: st["line_mute"] = (args.line_mute == "on")
+    if args.mic is not None: st["mic"] = args.mic
+    try:
+        apply_hardware(st)
+        print(f"OK: output={st['output']}, hp={st['hp_vol_l']}%/{st['hp_vol_r']}%, hp_mute={st['hp_mute']}, line_mute={st['line_mute']}, mic={st['mic']}")
+    except Exception as e:
+        sys.exit(str(e))
 
 if __name__ == "__main__":
     main()
