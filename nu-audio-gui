@@ -173,35 +173,41 @@ class NuAudioWindow(QWidget):
             sl.blockSignals(True); sl.setValue(self.state.get(k, 100)); sl.blockSignals(False)
             db.setText(self.fmt_db(sl.value()))
 
-def push_hw(self):
-try: nu_ctl.apply_hardware(self.state)
-except Exception as e: QMessageBox.warning(self, "Hardware Error", str(e))
-def set_val(self, k, v):
-self.state[k] = v; self.push_hw()
-def on_link(self):
-self.state["hp_link"] = self.link_cb.isChecked()
-if self.state["hp_link"]: self.sl_r.setValue(self.sl_l.value())
-nu_ctl.save_state(self.state)
-def on_slide(self, ch, val):
-if ch == "L" or self.state.get("hp_link", True):
-self.state["hp_vol_l"] = val; self.db_l.setText(self.fmt_db(val))
-self.sl_l.blockSignals(True); self.sl_l.setValue(val); self.sl_l.blockSignals(False)
-if ch == "R" or self.state.get("hp_link", True):
-self.state["hp_vol_r"] = val; self.db_r.setText(self.fmt_db(val))
-self.sl_r.blockSignals(True); self.sl_r.setValue(val); self.sl_r.blockSignals(False)
-self.push_hw()
-def toggle_movie(self):
-act = self.movie_btn.isChecked()
-tgt = "nuaudio_movie_mode" if act else "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
-out = subprocess.run(["pactl", "list", "sink-inputs"], capture_output=True, text=True).stdout
-sid = None
-for ln in out.splitlines():
-if ln.startswith("Sink Input #"): sid = ln.split("#")[1].strip()
-elif 'application.name = "Plex"' in ln and sid: subprocess.run(["pactl", "move-sink-input", sid, tgt])
-def save_boot(self):
-rule = f'SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", MODE="0664", GROUP="audio"\nACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", RUN+="/usr/bin/nu-audio-ctl --output {self.state["output"]} --hp-vol-l {self.state["hp_vol_l"]} --hp-vol-r {self.state["hp_vol_r"]} --mic {self.state["mic"]}"\n'
-res = subprocess.run(["pkexec", "sh", "-c", f"printf '%s' {repr(rule)} > /etc/udev/rules.d/99-evga-nu-audio.rules && udevadm control --reload-rules"], capture_output=True, text=True)
-QMessageBox.information(self, "Saved", "Boot udev rule updated.") if res.returncode == 0 else QMessageBox.warning(self, "Error", res.stderr)
-if name == "main":
-app = QApplication(sys.argv)
-w = NuAudioWindow(app); w.show(); sys.exit(app.exec())
+    def push_hw(self):
+        try: nu_ctl.apply_hardware(self.state)
+        except Exception as e: QMessageBox.warning(self, "Hardware Error", str(e))
+
+    def set_val(self, k, v):
+        self.state[k] = v; self.push_hw()
+
+    def on_link(self):
+        self.state["hp_link"] = self.link_cb.isChecked()
+        if self.state["hp_link"]: self.sl_r.setValue(self.sl_l.value())
+        nu_ctl.save_state(self.state)
+
+    def on_slide(self, ch, val):
+        if ch == "L" or self.state.get("hp_link", True):
+            self.state["hp_vol_l"] = val; self.db_l.setText(self.fmt_db(val))
+            self.sl_l.blockSignals(True); self.sl_l.setValue(val); self.sl_l.blockSignals(False)
+        if ch == "R" or self.state.get("hp_link", True):
+            self.state["hp_vol_r"] = val; self.db_r.setText(self.fmt_db(val))
+            self.sl_r.blockSignals(True); self.sl_r.setValue(val); self.sl_r.blockSignals(False)
+        self.push_hw()
+
+    def toggle_movie(self):
+        act = self.movie_btn.isChecked()
+        tgt = "nuaudio_movie_mode" if act else "alsa_output.usb-EVGA_Corporation_EVGA_NU_Audio-00.analog-surround-40"
+        out = subprocess.run(["pactl", "list", "sink-inputs"], capture_output=True, text=True).stdout
+        sid = None
+        for ln in out.splitlines():
+            if ln.startswith("Sink Input #"): sid = ln.split("#")[1].strip()
+            elif 'application.name = "Plex"' in ln and sid: subprocess.run(["pactl", "move-sink-input", sid, tgt])
+
+    def save_boot(self):
+        rule = f'SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", MODE="0664", GROUP="audio"\nACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="3842", ATTR{{idProduct}}=="3100", RUN+="/usr/bin/nu-audio-ctl --output {self.state["output"]} --hp-vol-l {self.state["hp_vol_l"]} --hp-vol-r {self.state["hp_vol_r"]} --mic {self.state["mic"]}"\n'
+        res = subprocess.run(["pkexec", "sh", "-c", f"printf '%s' {repr(rule)} > /etc/udev/rules.d/99-evga-nu-audio.rules && udevadm control --reload-rules"], capture_output=True, text=True)
+        QMessageBox.information(self, "Saved", "Boot udev rule updated.") if res.returncode == 0 else QMessageBox.warning(self, "Error", res.stderr)
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    w = NuAudioWindow(app); w.show(); sys.exit(app.exec())

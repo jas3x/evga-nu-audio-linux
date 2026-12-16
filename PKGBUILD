@@ -1,17 +1,17 @@
-# Maintainer: jas3x <jas3x@https://github.com>
+# Maintainer: jas3x <jas3x@https://github.com/jas3x/evga-nu-audio-linux>
 pkgname=nu-audio-ctl-git
 pkgver=0.2.0
 pkgrel=1
 pkgdesc="Linux userspace driver, CLI, and PyQt6 GUI control panel for EVGA NU Audio"
 arch=('any')
-url="https://github.com"
+url="https://github.com/jas3x/evga-nu-audio-linux"
 license=('MIT')
 depends=('python' 'python-pyusb')
 optdepends=('python-pyqt6: for the graphical control panel (nu-audio-gui)')
 makedepends=('git')
 provides=('nu-audio-ctl')
 conflicts=('nu-audio-ctl')
-source=("git+https://github.com")
+source=("git+https://github.com/jas3x/evga-nu-audio-linux.git")
 sha256sums=('SKIP')
 pkgver() {
     cd "$srcdir/evga-nu-audio-linux"
