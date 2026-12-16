@@ -1,16 +1,16 @@
 # Maintainer: jas3x <jas3x@https://github.com>
 pkgname=nu-audio-ctl-git
-pkgver=0.1.0.r2.g3715061
+pkgver=0.1.0.r3.g68e122c
 pkgrel=1
 pkgdesc="Linux userspace output relay and Maxim DS1882 headphone amp controller for EVGA NU Audio"
 arch=('any')
-url="https://github.com"
+url="https://github.com/jas3x/evga-nu-audio-linux"
 license=('MIT')
 depends=('python' 'python-pyusb')
 makedepends=('git')
 provides=('nu-audio-ctl')
 conflicts=('nu-audio-ctl')
-source=("git+https://github.com")
+source=("git+https://github.com/jas3x/evga-nu-audio-linux.git")
 sha256sums=('SKIP')
 
 pkgver() {

@@ -18,7 +18,7 @@ When plugging headphones or studio monitors into the **1/4" (6.35mm) jack** on a
 ### 1. Install Dependencies (`python3` + `pyusb`)
 - **Arch / Omarchy / Manjaro (via included PKGBUILD):**
   ```bash
-  git clone https://github.com - **Arch / Omarchy / Manjaro:** `sudo pacman -S --needed python python-pyusb`- **Arch / Omarchy / Manjaro:** `sudo pacman -S --needed python python-pyusb` cd evga-nu-audio-linux - **Arch / Omarchy / Manjaro:** `sudo pacman -S --needed python python-pyusb`- **Arch / Omarchy / Manjaro:** `sudo pacman -S --needed python python-pyusb` makepkg -si
+  git clone https://github.com/jas3x/evga-nu-audio-linux.git && cd evga-nu-audio-linux && makepkg -si
   ```
 - **Debian / Ubuntu / Mint / Pop!_OS:** `sudo apt update && sudo apt install -y python3 python3-usb libusb-1.0-0`
 - **Fedora / Nobara:** `sudo dnf install -y python3 python3-pyusb libusb1`
