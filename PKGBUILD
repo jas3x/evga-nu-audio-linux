@@ -36,6 +36,7 @@ package() {
     install -Dm755 target/release/nu-audio-control "$pkgdir/usr/bin/nu-audio-control"
     install -Dm644 nu-audio-control.desktop "$pkgdir/usr/share/applications/nu-audio-control.desktop"
     install -Dm644 nu-audio-control-autostart.desktop "$pkgdir/etc/xdg/autostart/nu-audio-control.desktop"
+    install -Dm644 assets/nu-audio-control-icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/nu-audio-control.png"
     install -Dm644 69-evga-nu-audio.rules "$pkgdir/usr/lib/udev/rules.d/69-evga-nu-audio.rules"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

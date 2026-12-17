@@ -2,7 +2,7 @@
 Name=NU AUDIO CONTROL
 Comment=Control EVGA NU Audio output relay, headphone amp, DSP effects, microphone and RGB lighting
 Exec=nu-audio-control
-Icon=audio-card
+Icon=nu-audio-control
 Terminal=false
 Type=Application
 Categories=AudioVideo;Audio;Mixer;Settings;

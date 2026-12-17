@@ -2,7 +2,7 @@
 Name=NU AUDIO CONTROL
 Comment=Background NU Audio control service (DSP state and local agent socket)
 Exec=nu-audio-control --hidden
-Icon=audio-card
+Icon=nu-audio-control
 Terminal=false
 Type=Application
 X-GNOME-Autostart-enabled=true

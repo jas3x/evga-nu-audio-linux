@@ -255,7 +255,7 @@ pub fn install_autostart() -> Result<String, String> {
         exe.to_string_lossy().to_string()
     };
     let content = format!(
-        "[Desktop Entry]\nName=NU AUDIO CONTROL\nComment=Background control service for EVGA NU Audio\nExec={}\nIcon=audio-card\nTerminal=false\nType=Application\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nName=NU AUDIO CONTROL\nComment=Background control service for EVGA NU Audio\nExec={}\nIcon=nu-audio-control\nTerminal=false\nType=Application\nX-GNOME-Autostart-enabled=true\n",
         exec
     );
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
