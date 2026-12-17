@@ -3,7 +3,7 @@ name = "nu-audio-control"
 version = "1.0.0"
 edition = "2021"
 description = "NU AUDIO CONTROL - Rust + Slint control panel for EVGA NU Audio on Linux"
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
 
 [[bin]]
 name = "nu-audio-control"

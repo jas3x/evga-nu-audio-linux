@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc="Rust + Slint control panel and agent service for EVGA NU Audio on Linux"
 arch=('x86_64' 'aarch64')
 url="https://github.com/jas3x/nu-audio-control"
-license=('MIT')
+license=('PolyForm-Noncommercial-1.0.0')
 depends=('glibc' 'gcc-libs' 'libusb' 'systemd-libs' 'libxkbcommon' 'wayland' 'libx11' 'fontconfig' 'freetype2' 'libpng' 'bzip2' 'brotli' 'expat' 'zlib')
 optdepends=(
     'pipewire: for DSP effects, microphone noise reduction, and sample-rate control'

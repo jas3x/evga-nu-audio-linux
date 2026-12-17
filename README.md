@@ -207,3 +207,7 @@ sends three vendor report families — `EA 01 11` (audio), `EA 01 20` (LED) and
 - **RGB effect timing/direction/filter are not exposed.** The reports leave those fields at the firmware defaults; only mode, brightness and the three zone colours are written. The Windows app stored a separate set of timings per effect.
 - **The XMOS hardware equalizer (`EA 01 30`) is intentionally left flat**; the 10-band EQ, boosts and Nahimic-style effects run in the PipeWire filter chain so they apply to every PipeWire client. Sending both would equalize twice.
 - **Per-channel level meters, the ASIO driver, and firmware flashing are not implemented.** Firmware flashing in particular is a destructive DFU operation that the Windows tool performs with a bundled image through `dfucons.exe`.
+
+## License
+
+This project is source-available under the **PolyForm Noncommercial License 1.0.0**. Personal and other noncommercial use is allowed. Selling the software or using it commercially is not allowed. See [LICENSE](LICENSE) for the full terms.
