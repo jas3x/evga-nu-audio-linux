@@ -151,7 +151,7 @@ export component SetupTab inherits Rectangle {
 
                         NuaCheck {
                             label: "Start minimized";
-                            hint: "Launch without showing the window";
+                            hint: "At login, run in background without showing the window";
                             checked: root.s.start_minimized;
                             toggled => { root.command(root.s.start_minimized ? "set_start_minimized|false" : "set_start_minimized|true"); }
                         }

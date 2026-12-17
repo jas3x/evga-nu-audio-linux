@@ -248,9 +248,15 @@ pub fn install_autostart() -> Result<String, String> {
     let dir = dirs::config_dir().ok_or("no config dir")?.join("autostart");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("nu-audio-control.desktop");
+    let minimized = state::State::load().start_minimized;
+    let exec = if minimized {
+        format!("{} --hidden", exe.to_string_lossy())
+    } else {
+        exe.to_string_lossy().to_string()
+    };
     let content = format!(
-        "[Desktop Entry]\nName=NU AUDIO CONTROL\nComment=Background control service for EVGA NU Audio\nExec={} --hidden\nIcon=audio-card\nTerminal=false\nType=Application\nX-GNOME-Autostart-enabled=true\n",
-        exe.to_string_lossy()
+        "[Desktop Entry]\nName=NU AUDIO CONTROL\nComment=Background control service for EVGA NU Audio\nExec={}\nIcon=audio-card\nTerminal=false\nType=Application\nX-GNOME-Autostart-enabled=true\n",
+        exec
     );
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
     Ok(format!("Installed autostart entry at {}", path.display()))
@@ -632,7 +638,9 @@ fn main() {
         }
         return;
     }
-    let hidden = explicit_hidden || state::State::load().start_minimized;
+    // Explicit launches (launcher, dock, terminal) always show the window.
+    // "Start minimized" only affects the autostart entry written by install_autostart().
+    let hidden = explicit_hidden;
     let code = run_gui(hidden);
     std::process::exit(code);
 }

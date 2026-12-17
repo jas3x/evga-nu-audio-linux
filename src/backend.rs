@@ -712,6 +712,9 @@ impl Backend {
             Action::SetStartMinimized { value } => {
                 self.state.start_minimized = value;
                 self.state.save();
+                if autostart_enabled() {
+                    let _ = crate::install_autostart();
+                }
                 self.status = if value { "Start minimized enabled".into() } else { "Start minimized disabled".into() };
             }
             Action::SetAutostart { value } => {
