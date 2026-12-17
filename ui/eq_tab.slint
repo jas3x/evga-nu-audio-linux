@@ -1,0 +1,240 @@
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { UiState } from "types.slint";
+import { Card, NuaButton, NuaSelector, CheckRow, LabeledSlider, HintText } from "widgets.slint";
+
+export component EqTab inherits Rectangle {
+    in property <UiState> s;
+    callback command(string);
+    callback set_int(string, int);
+    callback set_bool(string, bool);
+    callback open_selector(string);
+
+    background: transparent;
+
+    ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 16px;
+
+            Card {
+                title: "PARAMETRIC EQUALIZER";
+                hint: "10-band peaking EQ • live PipeWire DSP";
+
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    CheckRow {
+                        horizontal-stretch: 1;
+                        label: "Enable EQ";
+                        hint: "Moving a band or choosing a preset enables EQ";
+                        checked: root.s.eq_enabled;
+                        toggled => { root.set_bool("eq_enabled", !root.s.eq_enabled); }
+                    }
+                    NuaSelector {
+                        width: 200px;
+                        text: "Preset: " + root.s.eq_preset;
+                        clicked => { root.open_selector("preset"); }
+                    }
+                }
+
+                Rectangle {
+                    background: transparent;
+
+                    // Subtle frequency-inspired vertical grid with a 0 dB center line.
+                    for i in 10 : Rectangle {
+                        x: parent.width * (i * 1.0 + 0.5) / 10.0;
+                        y: 8px;
+                        width: 1px;
+                        height: parent.height - 16px;
+                        background: Theme.border_subtle;
+                    }
+                    Rectangle {
+                        x: 0;
+                        y: parent.height / 2;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border_subtle;
+                    }
+
+                    HorizontalLayout {
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        spacing: 24px;
+                        VerticalLayout {
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            LabeledSlider { label: "31 Hz"; min: -12; max: 12; value: root.s.eq_band_0; readout: root.s.eq_val_0; changed(v) => { root.set_int("eq_band_0", v); } }
+                            LabeledSlider { label: "63 Hz"; min: -12; max: 12; value: root.s.eq_band_1; readout: root.s.eq_val_1; changed(v) => { root.set_int("eq_band_1", v); } }
+                            LabeledSlider { label: "125 Hz"; min: -12; max: 12; value: root.s.eq_band_2; readout: root.s.eq_val_2; changed(v) => { root.set_int("eq_band_2", v); } }
+                            LabeledSlider { label: "250 Hz"; min: -12; max: 12; value: root.s.eq_band_3; readout: root.s.eq_val_3; changed(v) => { root.set_int("eq_band_3", v); } }
+                            LabeledSlider { label: "500 Hz"; min: -12; max: 12; value: root.s.eq_band_4; readout: root.s.eq_val_4; changed(v) => { root.set_int("eq_band_4", v); } }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            LabeledSlider { label: "1 kHz"; min: -12; max: 12; value: root.s.eq_band_5; readout: root.s.eq_val_5; changed(v) => { root.set_int("eq_band_5", v); } }
+                            LabeledSlider { label: "2 kHz"; min: -12; max: 12; value: root.s.eq_band_6; readout: root.s.eq_val_6; changed(v) => { root.set_int("eq_band_6", v); } }
+                            LabeledSlider { label: "4 kHz"; min: -12; max: 12; value: root.s.eq_band_7; readout: root.s.eq_val_7; changed(v) => { root.set_int("eq_band_7", v); } }
+                            LabeledSlider { label: "8 kHz"; min: -12; max: 12; value: root.s.eq_band_8; readout: root.s.eq_val_8; changed(v) => { root.set_int("eq_band_8", v); } }
+                            LabeledSlider { label: "16 kHz"; min: -12; max: 12; value: root.s.eq_band_9; readout: root.s.eq_val_9; changed(v) => { root.set_int("eq_band_9", v); } }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
+
+                VerticalLayout {
+                    width: (root.width - 48px) / 2;
+                    spacing: 16px;
+                    alignment: start;
+
+                    Card {
+                        title: "TONE BOOSTS";
+                        hint: "Bass, voice, and treble shelves";
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            CheckRow {
+                                width: 150px * Theme.text_scale;
+                                label: "Bass";
+                                checked: root.s.bass_on;
+                                toggled => { root.set_bool("bass_on", !root.s.bass_on); }
+                            }
+                            LabeledSlider {
+                                horizontal-stretch: 1;
+                                label: "Gain";
+                                min: 0;
+                                max: 12;
+                                value: root.s.bass_gain;
+                                readout: root.s.bass_label;
+                                changed(v) => { root.set_int("bass_gain", v); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            CheckRow {
+                                width: 150px * Theme.text_scale;
+                                label: "Voice";
+                                checked: root.s.voice_on;
+                                toggled => { root.set_bool("voice_on", !root.s.voice_on); }
+                            }
+                            LabeledSlider {
+                                horizontal-stretch: 1;
+                                label: "Gain";
+                                min: 0;
+                                max: 12;
+                                value: root.s.voice_gain;
+                                readout: root.s.voice_label;
+                                changed(v) => { root.set_int("voice_gain", v); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            CheckRow {
+                                width: 150px * Theme.text_scale;
+                                label: "Treble";
+                                checked: root.s.treb_on;
+                                toggled => { root.set_bool("treb_on", !root.s.treb_on); }
+                            }
+                            LabeledSlider {
+                                horizontal-stretch: 1;
+                                label: "Gain";
+                                min: 0;
+                                max: 12;
+                                value: root.s.treb_gain;
+                                readout: root.s.treb_label;
+                                changed(v) => { root.set_int("treb_gain", v); }
+                            }
+                        }
+                    }
+
+                    Card {
+                        title: "SMART LOUDNESS";
+                        hint: "Compressor and limiter profile";
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            NuaButton { horizontal-stretch: 1; text: "Off"; active: root.s.comp_mode == "Off"; clicked => { root.command("set_comp_mode|Off"); } }
+                            NuaButton { horizontal-stretch: 1; text: "Softer"; active: root.s.comp_mode == "Softer"; clicked => { root.command("set_comp_mode|Softer"); } }
+                            NuaButton { horizontal-stretch: 1; text: "Balanced"; active: root.s.comp_mode == "Balanced"; clicked => { root.command("set_comp_mode|Balanced"); } }
+                            NuaButton { horizontal-stretch: 1; text: "Louder"; active: root.s.comp_mode == "Louder"; clicked => { root.command("set_comp_mode|Louder"); } }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    width: (root.width - 48px) / 2;
+                    spacing: 16px;
+                    alignment: start;
+
+                    Card {
+                        title: "SURROUND & STABILIZER";
+                        hint: "Spatial width and level smoothing";
+
+                        CheckRow {
+                            label: "Surround spatializer";
+                            checked: root.s.surround;
+                            toggled => { root.set_bool("surround", !root.s.surround); }
+                        }
+                        CheckRow {
+                            label: "Volume stabilizer";
+                            hint: "Look-ahead limiter";
+                            checked: root.s.stabilizer;
+                            toggled => { root.set_bool("stabilizer", !root.s.stabilizer); }
+                        }
+                    }
+
+                    Card {
+                        title: "GVERB REVERB";
+                        hint: "Room presets applied to the GVerb node";
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                text: "Room";
+                                font-size: 13px * Theme.text_scale;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            NuaSelector {
+                                width: 180px;
+                                text: root.s.reverb_room;
+                                clicked => { root.open_selector("reverb"); }
+                            }
+                        }
+                        HintText {
+                            text: "Selecting a room turns on the wet mix. Off bypasses reverb; with surround enabled, a short room is used.";
+                        }
+                    }
+
+                    Card {
+                        title: "MIC NOISE REDUCTION";
+                        hint: "4-stage gate and filter chain";
+
+                        CheckRow {
+                            label: "Enable noise reduction";
+                            checked: root.s.noise_on;
+                            toggled => { root.set_bool("noise_on", !root.s.noise_on); }
+                        }
+                        LabeledSlider {
+                            label: "Strength";
+                            min: 0;
+                            max: 100;
+                            value: root.s.noise_level;
+                            readout: root.s.noise_label;
+                            changed(v) => { root.set_int("noise_level", v); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

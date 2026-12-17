@@ -1,9 +1,22 @@
 PREFIX ?= /usr
-install:
-	install -Dm755 nu-audio-ctl $(DESTDIR)$(PREFIX)/bin/nu-audio-ctl
-	install -Dm755 nu-audio-gui $(DESTDIR)$(PREFIX)/bin/nu-audio-gui
-	install -Dm644 nu-audio-gui.desktop $(DESTDIR)$(PREFIX)/share/applications/nu-audio-gui.desktop
+CARGO ?= cargo
+
+build:
+	$(CARGO) build --release
+
+install: build
+	install -Dm755 target/release/nu-audio-control $(DESTDIR)$(PREFIX)/bin/nu-audio-control
+	install -Dm644 nu-audio-control.desktop $(DESTDIR)$(PREFIX)/share/applications/nu-audio-control.desktop
+	install -Dm644 nu-audio-control-autostart.desktop $(DESTDIR)/etc/xdg/autostart/nu-audio-control.desktop
 	install -Dm644 69-evga-nu-audio.rules $(DESTDIR)/etc/udev/rules.d/69-evga-nu-audio.rules
 	rm -f $(DESTDIR)/etc/udev/rules.d/99-evga-nu-audio.rules
+	rm -f $(DESTDIR)$(PREFIX)/bin/nu-audio-ctl $(DESTDIR)$(PREFIX)/bin/nu-audio-gui $(DESTDIR)$(PREFIX)/share/applications/nu-audio-gui.desktop
+
 uninstall:
-	rm -f $(DESTDIR)$(PREFIX)/bin/nu-audio-ctl $(DESTDIR)$(PREFIX)/bin/nu-audio-gui $(DESTDIR)$(PREFIX)/share/applications/nu-audio-gui.desktop $(DESTDIR)/etc/udev/rules.d/69-evga-nu-audio.rules $(DESTDIR)/etc/udev/rules.d/99-evga-nu-audio.rules
+	rm -f $(DESTDIR)$(PREFIX)/bin/nu-audio-control \
+		$(DESTDIR)$(PREFIX)/share/applications/nu-audio-control.desktop \
+		$(DESTDIR)/etc/xdg/autostart/nu-audio-control.desktop \
+		$(DESTDIR)/etc/udev/rules.d/69-evga-nu-audio.rules \
+		$(DESTDIR)/etc/udev/rules.d/99-evga-nu-audio.rules
+
+.PHONY: build install uninstall

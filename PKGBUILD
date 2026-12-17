@@ -1,34 +1,41 @@
-# Maintainer: jas3x <jas3x@https://github.com/jas3x/evga-nu-audio-linux>
-pkgname=nu-audio-ctl-git
-pkgver=0.2.0
+# Maintainer: jas3x <jas3x@https://github.com/jas3x/nu-audio-control>
+pkgname=nu-audio-control-git
+pkgver=1.0.0
 pkgrel=1
-pkgdesc="Linux userspace driver, CLI, and PyQt6 GUI control panel for EVGA NU Audio"
-arch=('any')
-url="https://github.com/jas3x/evga-nu-audio-linux"
+pkgdesc="Rust + Slint control panel and agent service for EVGA NU Audio on Linux"
+arch=('x86_64' 'aarch64')
+url="https://github.com/jas3x/nu-audio-control"
 license=('MIT')
-depends=('python' 'python-pyusb')
+depends=('glibc' 'gcc-libs' 'libusb' 'systemd-libs' 'libxkbcommon' 'wayland' 'libx11' 'fontconfig' 'freetype2' 'libpng' 'bzip2' 'brotli' 'expat' 'zlib')
 optdepends=(
-    'python-pyqt6: for the graphical control panel (nu-audio-gui)'
     'pipewire: for DSP effects, microphone noise reduction, and sample-rate control'
     'pipewire-pulse: for pactl line-in/default-node control'
     'wireplumber: PipeWire session manager'
     'swh-plugins: LADSPA plugins for the DSP equalizer, compressor, and reverb'
-    'polkit: for saving the boot udev rule from the GUI'
+    'polkit: for saving the boot udev rule from the app'
 )
-makedepends=('git')
-provides=('nu-audio-ctl')
-conflicts=('nu-audio-ctl')
-source=("git+https://github.com/jas3x/evga-nu-audio-linux.git")
+makedepends=('git' 'rust')
+provides=('nu-audio-control')
+conflicts=('nu-audio-control' 'nu-audio-ctl-git')
+source=("git+https://github.com/jas3x/nu-audio-control.git")
 sha256sums=('SKIP')
 pkgver() {
-    cd "$srcdir/evga-nu-audio-linux"
-    printf "0.2.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+    cd "$srcdir/nu-audio-control"
+    printf "1.0.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+prepare() {
+    cd "$srcdir/nu-audio-control"
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+build() {
+    cd "$srcdir/nu-audio-control"
+    cargo build --frozen --release
 }
 package() {
-    cd "$srcdir/evga-nu-audio-linux"
-    install -Dm755 nu-audio-ctl "$pkgdir/usr/bin/nu-audio-ctl"
-    install -Dm755 nu-audio-gui "$pkgdir/usr/bin/nu-audio-gui"
-    install -Dm644 nu-audio-gui.desktop "$pkgdir/usr/share/applications/nu-audio-gui.desktop"
+    cd "$srcdir/nu-audio-control"
+    install -Dm755 target/release/nu-audio-control "$pkgdir/usr/bin/nu-audio-control"
+    install -Dm644 nu-audio-control.desktop "$pkgdir/usr/share/applications/nu-audio-control.desktop"
+    install -Dm644 nu-audio-control-autostart.desktop "$pkgdir/etc/xdg/autostart/nu-audio-control.desktop"
     install -Dm644 69-evga-nu-audio.rules "$pkgdir/usr/lib/udev/rules.d/69-evga-nu-audio.rules"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

@@ -2,10 +2,13 @@
 #
 # This file must sort before 71-seat.rules: that is what turns the uaccess tag
 # into ID_FOR_SEAT/ID_SEAT and lets logind re-apply the ACL when a desktop
-# session becomes active. A 99-* file is parsed too late, which is why the GUI
-# used to report "USB permission error on interface 1".
+# session becomes active. A 99-* file is parsed too late, which is why the app
+# reports "USB permission error on interface 1".
 #
 # TAG+="seat" plus RUN{builtin}+="uaccess" are kept so the ACL is also applied
 # on systems where the seat rules run in a different order.
+# The app's "Save Hardware & RGB Profile as Boot Default" button rewrites this
+# file dynamically with the detected vendor/product IDs, binary path, and full
+# current hardware/RGB profile.
 SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", MODE="0660", GROUP="audio", TAG+="uaccess", TAG+="seat", RUN{builtin}+="uaccess"
-ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", RUN+="/usr/bin/nu-audio-ctl --output back --hp-vol 100"
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="3842", ATTR{idProduct}=="3100", RUN+="/usr/bin/nu-audio-control --output back --hp-vol 100"

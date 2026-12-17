@@ -1,0 +1,184 @@
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { UiState } from "types.slint";
+import { Card, NuaButton, LabeledSlider, HintText } from "widgets.slint";
+
+export component RgbTab inherits Rectangle {
+    in property <UiState> s;
+    callback command(string);
+    callback set_int(string, int);
+    callback set_bool(string, bool);
+    callback open_color(string);
+
+    background: transparent;
+
+    ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 16px;
+
+            Card {
+                title: "LIGHTING MODE";
+                hint: "USB RGB controller effect";
+
+                VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        NuaButton { width: (root.width - 88px) / 4; text: "Off"; active: root.s.led_mode == "off"; clicked => { root.command("set_led_mode|off"); } }
+                        NuaButton { width: (root.width - 88px) / 4; text: "Static"; active: root.s.led_mode == "static"; clicked => { root.command("set_led_mode|static"); } }
+                        NuaButton { width: (root.width - 88px) / 4; text: "Pulse"; active: root.s.led_mode == "pulse"; clicked => { root.command("set_led_mode|pulse"); } }
+                        NuaButton { width: (root.width - 88px) / 4; text: "Breathe"; active: root.s.led_mode == "breathing"; clicked => { root.command("set_led_mode|breathing"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        NuaButton { width: (root.width - 88px) / 4; text: "Rainbow"; active: root.s.led_mode == "rainbow"; clicked => { root.command("set_led_mode|rainbow"); } }
+                        NuaButton { width: (root.width - 88px) / 4; text: "Wave"; active: root.s.led_mode == "wave"; clicked => { root.command("set_led_mode|wave"); } }
+                        NuaButton { width: (root.width - 88px) / 4; text: "Mist"; active: root.s.led_mode == "mist"; clicked => { root.command("set_led_mode|mist"); } }
+                        NuaButton { width: (root.width - 88px) / 4; text: "Sonic"; active: root.s.led_mode == "sonic"; clicked => { root.command("set_led_mode|sonic"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        NuaButton { width: (root.width - 88px) / 4; text: "Lightning"; active: root.s.led_mode == "lightning"; clicked => { root.command("set_led_mode|lightning"); } }
+                        NuaButton { width: (root.width - 88px) / 4; text: "Fireworks"; active: root.s.led_mode == "firework"; clicked => { root.command("set_led_mode|firework"); } }
+                        NuaButton { width: (root.width - 88px) / 4; text: "Frequency"; active: root.s.led_mode == "frequency"; clicked => { root.command("set_led_mode|frequency"); } }
+                        Rectangle { width: (root.width - 88px) / 4; }
+                    }
+                }
+                HintText {
+                    text: "Lighting mode changes are sent to the USB LED report immediately.";
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+
+                Card {
+                    width: (root.width - 48px) / 2;
+                    title: "BRIGHTNESS";
+                    hint: "LED intensity";
+
+                    LabeledSlider {
+                        label: "Brightness";
+                        min: 0;
+                        max: 100;
+                        value: root.s.led_brightness;
+                        readout: root.s.led_brightness_label;
+                        changed(v) => { root.set_int("led_brightness", v); }
+                    }
+                    HintText {
+                        text: "Brightness applies live; fast drags are debounced before sending USB reports.";
+                    }
+                }
+
+                Card {
+                    width: (root.width - 48px) / 2;
+                    title: "ZONE COLORS";
+                    hint: "Three independently addressable zones";
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 7px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: root.s.led_a_color;
+                            animate background { duration: 180ms; easing: ease-out; }
+                        }
+                        VerticalLayout {
+                            spacing: 1px;
+                            horizontal-stretch: 1;
+                            Text { text: "Zone A • Logo"; font-size: 13px * Theme.text_scale; font-weight: 600; color: Theme.text; }
+                            Text { text: root.s.led_a; font-size: 11px * Theme.text_scale; font-family: "monospace"; color: Theme.muted; }
+                        }
+                        NuaButton { small: true; text: "Pick"; clicked => { root.open_color("led_a"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 7px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: root.s.led_b_color;
+                            animate background { duration: 180ms; easing: ease-out; }
+                        }
+                        VerticalLayout {
+                            spacing: 1px;
+                            horizontal-stretch: 1;
+                            Text { text: "Zone B • Edge"; font-size: 13px * Theme.text_scale; font-weight: 600; color: Theme.text; }
+                            Text { text: root.s.led_b; font-size: 11px * Theme.text_scale; font-family: "monospace"; color: Theme.muted; }
+                        }
+                        NuaButton { small: true; text: "Pick"; clicked => { root.open_color("led_b"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 7px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: root.s.led_c_color;
+                            animate background { duration: 180ms; easing: ease-out; }
+                        }
+                        VerticalLayout {
+                            spacing: 1px;
+                            horizontal-stretch: 1;
+                            Text { text: "Zone C • Jacks"; font-size: 13px * Theme.text_scale; font-weight: 600; color: Theme.text; }
+                            Text { text: root.s.led_c; font-size: 11px * Theme.text_scale; font-family: "monospace"; color: Theme.muted; }
+                        }
+                        NuaButton { small: true; text: "Pick"; clicked => { root.open_color("led_c"); } }
+                    }
+                }
+            }
+
+            Card {
+                title: "PREVIEW";
+                hint: "Current zone colors";
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        height: 48px;
+                        horizontal-stretch: 1;
+                        border-radius: 9px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: root.s.led_a_color;
+                        animate background { duration: 180ms; easing: ease-out; }
+                        Text { text: "A"; color: #ffffff; font-weight: 700; font-size: 14px * Theme.text_scale; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    Rectangle {
+                        height: 48px;
+                        horizontal-stretch: 1;
+                        border-radius: 9px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: root.s.led_b_color;
+                        animate background { duration: 180ms; easing: ease-out; }
+                        Text { text: "B"; color: #ffffff; font-weight: 700; font-size: 14px * Theme.text_scale; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    Rectangle {
+                        height: 48px;
+                        horizontal-stretch: 1;
+                        border-radius: 9px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: root.s.led_c_color;
+                        animate background { duration: 180ms; easing: ease-out; }
+                        Text { text: "C"; color: #ffffff; font-weight: 700; font-size: 14px * Theme.text_scale; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+    }
+}

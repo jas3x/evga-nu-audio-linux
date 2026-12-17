@@ -1,0 +1,34 @@
+[package]
+name = "nu-audio-control"
+version = "1.0.0"
+edition = "2021"
+description = "NU AUDIO CONTROL - Rust + Slint control panel for EVGA NU Audio on Linux"
+license = "MIT"
+
+[[bin]]
+name = "nu-audio-control"
+path = "src/main.rs"
+
+[dependencies]
+slint = { version = "1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit-x11",
+    "backend-winit-wayland",
+    "renderer-femtovg",
+    "renderer-software",
+] }
+rusb = "0.9"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+dirs = "7.0"
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 2
+strip = true
+panic = "abort"

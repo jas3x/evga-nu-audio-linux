@@ -1,0 +1,385 @@
+import { Theme } from "theme.slint";
+import { UiState } from "types.slint";
+import { NuaButton, LabeledSlider } from "widgets.slint";
+import { MixerTab } from "mixer_tab.slint";
+import { EqTab } from "eq_tab.slint";
+import { RgbTab } from "rgb_tab.slint";
+import { SetupTab } from "setup_tab.slint";
+
+export { UiState }
+
+export component MainWindow inherits Window {
+    title: "NU AUDIO CONTROL";
+    width: 1020px;
+    height: 740px;
+    default-font-family: "Sans Serif";
+    background: Theme.bg;
+
+    in-out property <UiState> s;
+    in-out property <bool> overlay_open: false;
+    in-out property <int> overlay_kind: 0;
+    in-out property <int> overlay_selected: -1;
+    in-out property <string> overlay_title: "";
+    in-out property <[string]> overlay_options: [];
+    in-out property <string> overlay_hex: "#ff0000";
+    in-out property <string> overlay_zone: "led_a";
+    in-out property <int> overlay_r: 255;
+    in-out property <int> overlay_g: 0;
+    in-out property <int> overlay_b: 0;
+    in-out property <color> overlay_color: #ff0000;
+
+    property <int> footer_tone: root.s.message != "" ? root.s.message_tone : 0;
+
+    callback command(string);
+    callback set_int(string, int);
+    callback set_bool(string, bool);
+    callback open_selector(string);
+    callback open_color(string);
+    callback overlay_choose(int);
+    callback overlay_close();
+    callback color_preview(int, int, int);
+    callback color_apply();
+
+    init => {
+        Theme.dark = root.s.dark;
+        Theme.text_scale = root.s.text_scale;
+        Theme.modal_open = false;
+    }
+    changed s => {
+        Theme.dark = root.s.dark;
+        Theme.text_scale = root.s.text_scale;
+    }
+    changed overlay_open => {
+        Theme.modal_open = root.overlay_open;
+    }
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.bg;
+
+        VerticalLayout {
+            spacing: 0px;
+
+            Rectangle {
+                height: max(74px, 64px * Theme.text_scale);
+                background: Theme.panel;
+
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        horizontal-stretch: 1;
+
+                        Text {
+                            text: "NU AUDIO CONTROL";
+                            font-size: 26px * Theme.text_scale;
+                            font-weight: 800;
+                            color: Theme.text;
+                            letter-spacing: 2px;
+                        }
+                        Text {
+                            text: root.s.subtitle;
+                            font-size: 12px * Theme.text_scale;
+                            color: Theme.muted;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.border_subtle; }
+
+            Rectangle {
+                height: max(50px, 48px * Theme.text_scale);
+                background: Theme.panel;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 7px;
+                    padding-bottom: 7px;
+                    spacing: 8px;
+
+                    NuaButton {
+                        horizontal-stretch: 1;
+                        text: "MIXER / OUTPUT";
+                        active: root.s.active_tab == 0;
+                        clicked => { root.command("select_tab|0"); }
+                    }
+                    NuaButton {
+                        horizontal-stretch: 1;
+                        text: "EQUALIZER / EFFECTS";
+                        active: root.s.active_tab == 1;
+                        clicked => { root.command("select_tab|1"); }
+                    }
+                    NuaButton {
+                        horizontal-stretch: 1;
+                        text: "RGB LIGHTING";
+                        active: root.s.active_tab == 2;
+                        clicked => { root.command("select_tab|2"); }
+                    }
+                    NuaButton {
+                        horizontal-stretch: 1;
+                        text: "SETUP / SYSTEM";
+                        active: root.s.active_tab == 3;
+                        clicked => { root.command("select_tab|3"); }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.border_subtle; }
+
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+                background: Theme.bg;
+
+                if root.s.active_tab == 0 : MixerTab {
+                    s: root.s;
+                    command(c) => { root.command(c); }
+                    set_int(n, v) => { root.set_int(n, v); }
+                    set_bool(n, v) => { root.set_bool(n, v); }
+                    open_selector(id) => { root.open_selector(id); }
+                }
+                if root.s.active_tab == 1 : EqTab {
+                    s: root.s;
+                    command(c) => { root.command(c); }
+                    set_int(n, v) => { root.set_int(n, v); }
+                    set_bool(n, v) => { root.set_bool(n, v); }
+                    open_selector(id) => { root.open_selector(id); }
+                }
+                if root.s.active_tab == 2 : RgbTab {
+                    s: root.s;
+                    command(c) => { root.command(c); }
+                    set_int(n, v) => { root.set_int(n, v); }
+                    set_bool(n, v) => { root.set_bool(n, v); }
+                    open_color(id) => { root.open_color(id); }
+                }
+                if root.s.active_tab == 3 : SetupTab {
+                    s: root.s;
+                    command(c) => { root.command(c); }
+                    set_int(n, v) => { root.set_int(n, v); }
+                    set_bool(n, v) => { root.set_bool(n, v); }
+                    open_selector(id) => { root.open_selector(id); }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.border_subtle; }
+
+            Rectangle {
+                height: max(34px, 30px * Theme.text_scale);
+                background: Theme.panel;
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 4px;
+                            background: root.footer_tone == 2
+                                ? Theme.success
+                                : root.footer_tone == 3
+                                    ? Theme.danger
+                                    : root.footer_tone == 1
+                                        ? Theme.accent
+                                        : Theme.muted;
+                        }
+                    }
+                    Text {
+                        text: root.s.message != "" ? root.s.message : root.s.status;
+                        font-size: 11px * Theme.text_scale;
+                        color: root.footer_tone == 2
+                            ? Theme.success
+                            : root.footer_tone == 3
+                                ? Theme.danger
+                                : root.footer_tone == 1
+                                    ? Theme.message_accent
+                                    : Theme.muted;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "Agent: $XDG_RUNTIME_DIR/nu-audio-control.sock";
+                        font-size: 10px * Theme.text_scale;
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        if root.overlay_open : Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            background: Theme.scrim;
+
+            TouchArea {
+                clicked => { root.overlay_close(); }
+            }
+
+            Rectangle {
+                width: 380px;
+                height: min(700px, max(452px, 380px * Theme.text_scale));
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Theme.elevated;
+                border-color: Theme.accent_dark;
+                border-width: 1px;
+                border-radius: 14px;
+                drop-shadow-blur: 28px;
+                drop-shadow-color: #000000A0;
+                drop-shadow-offset-y: 8px;
+
+                forward-focus: overlay_scope;
+
+                overlay_scope := FocusScope {
+                    x: 0;
+                    y: 0;
+                    width: 0;
+                    height: 0;
+                    init => { overlay_scope.focus(); }
+                    key-pressed(event) => {
+                        if (event.text == Key.Escape) {
+                            root.overlay_close();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+
+                TouchArea { clicked => { } }
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        height: max(32px, 32px * Theme.text_scale);
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 3px;
+                                height: 14px;
+                                border-radius: 2px;
+                                background: Theme.accent;
+                            }
+                        }
+                        Text {
+                            text: root.overlay_title;
+                            font-size: 13px * Theme.text_scale;
+                            font-weight: 700;
+                            color: Theme.accent_hi;
+                            letter-spacing: 1px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        NuaButton {
+                            small: true;
+                            overlay: true;
+                            text: "Close";
+                            clicked => { root.overlay_close(); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.border_subtle; }
+
+                    if root.overlay_kind == 1 : VerticalLayout {
+                        spacing: 6px;
+
+                        for opt[i] in root.overlay_options : NuaButton {
+                            overlay: true;
+                            text: opt;
+                            active: i == root.overlay_selected;
+                            clicked => { root.overlay_choose(i); }
+                        }
+                    }
+
+                    if root.overlay_kind == 2 : VerticalLayout {
+                        spacing: 10px;
+
+                        Rectangle {
+                            height: 54px;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: root.overlay_color;
+                            animate background { duration: 180ms; easing: ease-out; }
+                        }
+                        Text {
+                            text: root.overlay_hex;
+                            font-size: 13px * Theme.text_scale;
+                            font-weight: 600;
+                            font-family: "monospace";
+                            color: Theme.text;
+                            horizontal-alignment: center;
+                        }
+                        LabeledSlider {
+                            label: "Red";
+                            min: 0;
+                            max: 255;
+                            value: root.overlay_r;
+                            readout: "R";
+                            changed(v) => {
+                                root.overlay_r = v;
+                                root.color_preview(root.overlay_r, root.overlay_g, root.overlay_b);
+                            }
+                        }
+                        LabeledSlider {
+                            label: "Green";
+                            min: 0;
+                            max: 255;
+                            value: root.overlay_g;
+                            readout: "G";
+                            changed(v) => {
+                                root.overlay_g = v;
+                                root.color_preview(root.overlay_r, root.overlay_g, root.overlay_b);
+                            }
+                        }
+                        LabeledSlider {
+                            label: "Blue";
+                            min: 0;
+                            max: 255;
+                            value: root.overlay_b;
+                            readout: "B";
+                            changed(v) => {
+                                root.overlay_b = v;
+                                root.color_preview(root.overlay_r, root.overlay_g, root.overlay_b);
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle { horizontal-stretch: 1; }
+                            NuaButton {
+                                overlay: true;
+                                text: "Cancel";
+                                clicked => { root.overlay_close(); }
+                            }
+                            NuaButton {
+                                overlay: true;
+                                text: "Apply Color";
+                                primary: true;
+                                clicked => { root.color_apply(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,8 +1,0 @@
-[Desktop Entry]
-Name=EVGA NU Audio Control Panel
-Comment=Control EVGA NU Audio output relay, DS1882 headphone amp, and audio routing
-Exec=nu-audio-gui
-Icon=audio-card
-Terminal=false
-Type=Application
-Categories=AudioVideo;Audio;Mixer;Settings;

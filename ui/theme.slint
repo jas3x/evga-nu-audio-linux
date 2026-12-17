@@ -1,0 +1,36 @@
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <float> text_scale: 1.0;
+    in-out property <bool> modal_open: false;
+
+    in-out property <color> bg: dark ? #101015 : #F1F0F5;
+    in-out property <color> panel: dark ? #191922 : #FFFFFF;
+    in-out property <color> panel2: dark ? #22222E : #F6F5FA;
+    in-out property <color> elevated: dark ? #292938 : #FFFFFF;
+    in-out property <color> inset: dark ? #121218 : #ECE9F3;
+    in-out property <color> border: dark ? #343444 : #DFDCE8;
+    in-out property <color> border_subtle: dark ? #292936 : #EAE7F1;
+
+    in-out property <color> text: dark ? #F0EFF6 : #24212D;
+    in-out property <color> text2: dark ? #C0BECE : #595467;
+    in-out property <color> muted: dark ? #9291A4 : #898596;
+
+    in-out property <color> accent: dark ? #A855F7 : #8B3DD1;
+    in-out property <color> accent2: dark ? #7C3AED : #7130B5;
+    in-out property <color> accent_hi: dark ? #C084FC : #A855F7;
+    in-out property <color> accent_dark: dark ? #54218C : #5B259A;
+    in-out property <color> message_accent: dark ? #C084FC : #8B3DD1;
+    in-out property <color> on_accent: #FFFFFF;
+    in-out property <color> focus_ring: dark ? #E9D5FF : #8B3DD1;
+
+    in-out property <color> success: dark ? #36D399 : #15803D;
+    in-out property <color> danger: dark ? #F87171 : #DC2626;
+    in-out property <color> warning: dark ? #FBBF24 : #B45309;
+
+    in-out property <color> track: dark ? #393849 : #DED9E8;
+    in-out property <color> scrim: #08070ED6;
+    in-out property <color> knob: dark ? #E9D5FF : #FFFFFF;
+    in-out property <color> knob_dot: dark ? #C084FC : #D9C2F0;
+    in-out property <color> danger_border: dark ? #7A3B45 : #E7B4B4;
+    in-out property <color> glow: dark ? #A855F733 : #8B3DD133;
+}

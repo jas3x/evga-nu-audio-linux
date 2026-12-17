@@ -1,0 +1,261 @@
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { UiState } from "types.slint";
+import { Card, NuaButton, CheckRow, LabeledSlider, HintText } from "widgets.slint";
+
+export component MixerTab inherits Rectangle {
+    in property <UiState> s;
+    callback command(string);
+    callback set_int(string, int);
+    callback set_bool(string, bool);
+    callback open_selector(string);
+
+    background: transparent;
+
+    ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 16px;
+
+            HorizontalLayout {
+                spacing: 16px;
+
+                VerticalLayout {
+                    width: (root.width - 48px) / 2;
+                    spacing: 16px;
+                    alignment: start;
+
+                    Card {
+                        title: "OUTPUT ROUTING";
+                        hint: "Select the active analog output";
+
+                        if Theme.text_scale > 1.1 : VerticalLayout {
+                            spacing: 8px;
+                            NuaButton {
+                                text: "Headphone (Back)";
+                                active: root.s.output == "back";
+                                clicked => { root.command("set_output|back"); }
+                            }
+                            NuaButton {
+                                text: "Headphone (Front)";
+                                active: root.s.output == "front";
+                                clicked => { root.command("set_output|front"); }
+                            }
+                            NuaButton {
+                                text: "Auto / RCA";
+                                active: root.s.output == "rca";
+                                clicked => { root.command("set_output|rca"); }
+                            }
+                        }
+                        if Theme.text_scale <= 1.1 : HorizontalLayout {
+                            spacing: 8px;
+                            NuaButton {
+                                horizontal-stretch: 1;
+                                text: "Headphone (Back)";
+                                active: root.s.output == "back";
+                                clicked => { root.command("set_output|back"); }
+                            }
+                            NuaButton {
+                                horizontal-stretch: 1;
+                                text: "Headphone (Front)";
+                                active: root.s.output == "front";
+                                clicked => { root.command("set_output|front"); }
+                            }
+                            NuaButton {
+                                horizontal-stretch: 1;
+                                text: "Auto / RCA";
+                                active: root.s.output == "rca";
+                                clicked => { root.command("set_output|rca"); }
+                            }
+                        }
+                        HintText {
+                            text: "Changing output updates the hardware immediately. The DSP graph follows the detected device.";
+                        }
+                    }
+
+                    Card {
+                        title: "HEADPHONE LEVEL";
+                        hint: "DAC volume control";
+
+                        LabeledSlider {
+                            label: "Left";
+                            min: 0;
+                            max: 100;
+                            value: root.s.hp_vol_l;
+                            readout: root.s.hp_db_l;
+                            changed(v) => { root.set_int("hp_vol_l", v); }
+                        }
+                        LabeledSlider {
+                            label: "Right";
+                            min: 0;
+                            max: 100;
+                            value: root.s.hp_vol_r;
+                            readout: root.s.hp_db_r;
+                            changed(v) => { root.set_int("hp_vol_r", v); }
+                        }
+                        CheckRow {
+                            label: "Link L / R";
+                            hint: "Move both channels together";
+                            checked: root.s.hp_link;
+                            toggled => { root.set_bool("hp_link", !root.s.hp_link); }
+                        }
+                        CheckRow {
+                            label: "Mute headphones";
+                            hint: "Mutes the headphone amp only";
+                            checked: root.s.hp_mute;
+                            toggled => { root.set_bool("hp_mute", !root.s.hp_mute); }
+                        }
+                        CheckRow {
+                            label: "Mute line-out";
+                            hint: "Mutes the rear RCA output";
+                            checked: root.s.line_mute;
+                            toggled => { root.set_bool("line_mute", !root.s.line_mute); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    width: (root.width - 48px) / 2;
+                    spacing: 16px;
+                    alignment: start;
+
+                    Card {
+                        title: "MICROPHONE";
+                        hint: "Record path and gain";
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "Input";
+                                width: 48px * Theme.text_scale;
+                                font-size: 13px * Theme.text_scale;
+                                color: Theme.text2;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 34px * Theme.text_scale;
+                                border-radius: 9px;
+                                background: Theme.inset;
+                                border-width: 1px;
+                                border-color: Theme.border_subtle;
+
+                                HorizontalLayout {
+                                    padding: 3px;
+                                    spacing: 3px;
+                                    NuaButton { horizontal-stretch: 1; small: true; text: "Auto"; active: root.s.mic == "auto"; clicked => { root.command("set_mic|auto"); } }
+                                    NuaButton { horizontal-stretch: 1; small: true; text: "Back"; active: root.s.mic == "back"; clicked => { root.command("set_mic|back"); } }
+                                    NuaButton { horizontal-stretch: 1; small: true; text: "Front"; active: root.s.mic == "front"; clicked => { root.command("set_mic|front"); } }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "Boost";
+                                width: 48px * Theme.text_scale;
+                                font-size: 13px * Theme.text_scale;
+                                color: Theme.text2;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 34px * Theme.text_scale;
+                                border-radius: 9px;
+                                background: Theme.inset;
+                                border-width: 1px;
+                                border-color: Theme.border_subtle;
+
+                                HorizontalLayout {
+                                    padding: 3px;
+                                    spacing: 3px;
+                                    NuaButton { horizontal-stretch: 1; small: true; text: "0 dB"; active: root.s.mic_boost == 0; clicked => { root.command("set_mic_boost|0"); } }
+                                    NuaButton { horizontal-stretch: 1; small: true; text: "+10 dB"; active: root.s.mic_boost == 10; clicked => { root.command("set_mic_boost|10"); } }
+                                    NuaButton { horizontal-stretch: 1; small: true; text: "+20 dB"; active: root.s.mic_boost == 20; clicked => { root.command("set_mic_boost|20"); } }
+                                    NuaButton { horizontal-stretch: 1; small: true; text: "+30 dB"; active: root.s.mic_boost == 30; clicked => { root.command("set_mic_boost|30"); } }
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        title: "LINE-IN";
+                        hint: "Rear line input monitoring level";
+
+                        LabeledSlider {
+                            label: "Volume";
+                            min: 0;
+                            max: 100;
+                            value: root.s.linein_vol;
+                            readout: root.s.linein_label;
+                            changed(v) => { root.set_int("linein_vol", v); }
+                        }
+                        CheckRow {
+                            label: "Mute line-in";
+                            checked: root.s.linein_mute;
+                            toggled => { root.set_bool("linein_mute", !root.s.linein_mute); }
+                        }
+                    }
+
+                    Card {
+                        title: "LIVE STATUS";
+                        hint: "Current state of the control service";
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: root.s.device_found ? Theme.success : Theme.danger;
+                                }
+                            }
+                            Text {
+                                text: root.s.device_found ? "Connected" : "Not detected";
+                                font-size: 12px * Theme.text_scale;
+                                font-weight: 600;
+                                color: root.s.device_found ? Theme.success : Theme.danger;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Text {
+                            text: root.s.status;
+                            font-size: 12px * Theme.text_scale;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border_subtle;
+                        }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            VerticalLayout {
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+                                Text { text: "OUTPUT"; font-size: 10px * Theme.text_scale; color: Theme.muted; letter-spacing: 0.8px; }
+                                Text { text: root.s.output; font-size: 13px * Theme.text_scale; font-weight: 600; color: Theme.text; }
+                            }
+                            VerticalLayout {
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+                                Text { text: "CLOCK"; font-size: 10px * Theme.text_scale; color: Theme.muted; letter-spacing: 0.8px; }
+                                Text { text: root.s.sample_rate_label; font-size: 13px * Theme.text_scale; font-weight: 600; color: Theme.text; }
+                            }
+                        }
+                        HintText {
+                            text: "USB reports and effect properties are applied live without restarting PipeWire.";
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

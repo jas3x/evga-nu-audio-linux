@@ -1,0 +1,218 @@
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { UiState } from "types.slint";
+import { Card, NuaButton, NuaSelector, NuaCheck, HintText } from "widgets.slint";
+
+export component SetupTab inherits Rectangle {
+    in property <UiState> s;
+    callback command(string);
+    callback set_int(string, int);
+    callback set_bool(string, bool);
+    callback open_selector(string);
+
+    background: transparent;
+
+    ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 16px;
+
+            HorizontalLayout {
+                spacing: 16px;
+
+                VerticalLayout {
+                    width: (root.width - 48px) / 2;
+                    spacing: 16px;
+                    alignment: start;
+
+                    Card {
+                        title: "HARDWARE DEVICE";
+                        hint: "Detected at runtime from sysfs, ALSA, and PipeWire";
+
+                        Text {
+                            text: root.s.subtitle;
+                            font-size: 13px * Theme.text_scale;
+                            font-weight: 600;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: root.s.device_found ? Theme.success : Theme.danger;
+                                }
+                            }
+                            Text {
+                                text: root.s.device_found ? "Connected" : "Not detected — controls will retry when available";
+                                font-size: 12px * Theme.text_scale;
+                                font-weight: 600;
+                                color: root.s.device_found ? Theme.success : Theme.danger;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Text {
+                            text: root.s.bit_depth_label;
+                            font-size: 11px * Theme.text_scale;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            NuaButton {
+                                text: "Refresh Device";
+                                clicked => { root.command("refresh_device"); }
+                            }
+                        }
+                    }
+
+                    Card {
+                        title: "APPEARANCE";
+                        hint: "Dual theme tokens shared by every control";
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            NuaButton { horizontal-stretch: 1; text: "Auto"; active: root.s.theme == "system"; clicked => { root.command("set_theme|system"); } }
+                            NuaButton { horizontal-stretch: 1; text: "Dark"; active: root.s.theme == "dark"; clicked => { root.command("set_theme|dark"); } }
+                            NuaButton { horizontal-stretch: 1; text: "Light"; active: root.s.theme == "light"; clicked => { root.command("set_theme|light"); } }
+                        }
+                        HintText {
+                            text: "Theme is saved in state.json as system, dark, or light.";
+                        }
+                    }
+
+                    Card {
+                        title: "BOOT DEFAULT PROFILE";
+                        hint: "Optional hardware + RGB persistence";
+
+                        HintText {
+                            text: "Writes the detected vendor/product boot udev rule and applies the current output, headphone, line-out, mic, filter, and LED settings when the device is connected.";
+                        }
+                        NuaButton {
+                            primary: true;
+                            text: "Save Hardware & RGB Profile as Boot Default";
+                            clicked => { root.command("save_boot_rule"); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    width: (root.width - 48px) / 2;
+                    spacing: 16px;
+                    alignment: start;
+
+                    Card {
+                        title: "DAC DIGITAL FILTER";
+                        hint: "PCM playback filter";
+
+                        NuaSelector {
+                            text: root.s.dac_filter_label;
+                            clicked => { root.open_selector("dac"); }
+                        }
+                        HintText {
+                            text: "Applied immediately over USB control reports.";
+                        }
+                    }
+
+                    Card {
+                        title: "ADC DIGITAL FILTER";
+                        hint: "Recording filter";
+
+                        NuaSelector {
+                            text: root.s.adc_filter_label;
+                            clicked => { root.open_selector("adc"); }
+                        }
+                    }
+
+                    Card {
+                        title: "PIPEWIRE SAMPLE RATE";
+                        hint: "Clock rate for the default PipeWire graph";
+
+                        NuaSelector {
+                            text: root.s.sample_rate_label;
+                            clicked => { root.open_selector("rate"); }
+                        }
+                        HintText {
+                            text: "Forces the PipeWire clock with pw-metadata; the hardware sample format follows the device and stream.";
+                        }
+                    }
+
+                    Card {
+                        title: "STARTUP & BACKGROUND";
+                        hint: "Autostart service and window behavior";
+
+                        NuaCheck {
+                            label: "Start minimized";
+                            hint: "Launch without showing the window";
+                            checked: root.s.start_minimized;
+                            toggled => { root.command(root.s.start_minimized ? "set_start_minimized|false" : "set_start_minimized|true"); }
+                        }
+                        NuaCheck {
+                            label: "Autostart service";
+                            hint: "Run in background at login and re-apply settings";
+                            checked: root.s.autostart;
+                            toggled => { root.command(root.s.autostart ? "set_autostart|false" : "set_autostart|true"); }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border_subtle;
+                        }
+                        Text {
+                            text: "Autostart: nu-audio-control --hidden";
+                            font-size: 11px * Theme.text_scale;
+                            font-family: "monospace";
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Socket: $XDG_RUNTIME_DIR/nu-audio-control.sock";
+                            font-size: 11px * Theme.text_scale;
+                            font-family: "monospace";
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "CLI: nu-audio-control --send '<json action>'";
+                            font-size: 11px * Theme.text_scale;
+                            font-family: "monospace";
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            NuaButton {
+                                horizontal-stretch: 1;
+                                text: "Hide to Background";
+                                clicked => { root.command("hide_window"); }
+                            }
+                            NuaButton {
+                                horizontal-stretch: 1;
+                                danger: true;
+                                text: "Quit Application";
+                                clicked => { root.command("quit"); }
+                            }
+                        }
+                    }
+
+                    Card {
+                        title: "ABOUT";
+                        hint: "Unofficial community tool";
+
+                        HintText {
+                            text: "NU AUDIO CONTROL is an unofficial tool for EVGA NU Audio on Linux. It is not affiliated with or endorsed by EVGA. Device names and capabilities are detected dynamically.";
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
